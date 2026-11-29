@@ -10,19 +10,24 @@ import '../../core/utils/app_messages.dart';
 import '../../core/utils/cart_actions.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/product_actions.dart';
+import '../../data/repositories/after_sale_repository.dart';
 import '../../data/repositories/product_repository.dart';
 import '../../models/item_options.dart';
+import '../../models/nutrition_facts.dart';
 import '../../models/product.dart';
 import '../../models/try_on.dart';
+import '../../models/user.dart';
 import '../../models/user_sizes.dart';
 import '../../services/games/ball_game.dart';
 import '../../services/size_advisor.dart';
+import '../../state/auth_state.dart';
 import '../../state/cart_state.dart';
 import '../../state/compare_state.dart';
 import '../../state/favorites_state.dart';
 import '../../state/profile_state.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_scaffold.dart';
+import '../../widgets/complaint_sheet.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/product_feedback_section.dart';
@@ -397,6 +402,10 @@ class _ProductScreenState extends State<ProductScreen> {
             ],
           ),
         ),
+        if (product.nutrition case final NutritionFacts facts) ...[
+          const SizedBox(height: AppSizes.m),
+          _NutritionCard(product: product, facts: facts),
+        ],
         if (product.composition != null) ...[
           const SizedBox(height: AppSizes.m),
           AppCard(
@@ -422,7 +431,7 @@ class _ProductScreenState extends State<ProductScreen> {
                     ],
                   ),
                 ],
-                if (product.proteinPortion != null) ...[
+                if (product.proteinPortion != null && product.nutrition == null) ...[
                   const SizedBox(height: AppSizes.s),
                   OutlinedButton.icon(
                     onPressed: () => ProteinCalculatorSheet.show(context, product),
@@ -461,6 +470,7 @@ class _ProductScreenState extends State<ProductScreen> {
           ),
         ),
         ],
+        _ComplaintLink(product: product),
         SellerProductsSection(product: product),
         ProductFeedbackSection(
           product: product,
@@ -473,6 +483,121 @@ class _ProductScreenState extends State<ProductScreen> {
           excludeProductIds: {product.id!, ...cartIds},
         ),
       ],
+    );
+  }
+}
+
+/// Пищевая ценность на порцию и вкусы — шаблон карточки спортпита.
+class _NutritionCard extends StatelessWidget {
+  const _NutritionCard({required this.product, required this.facts});
+
+  final Product product;
+  final NutritionFacts facts;
+
+  static String _g(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Пищевая ценность · порция ${_g(facts.portion)} г',
+              style: AppTextStyles.sectionTitle),
+          const SizedBox(height: AppSizes.s),
+          Row(
+            children: [
+              for (final (String label, String value) in [
+                ('Белки', '${_g(facts.protein)} г'),
+                ('Углеводы', '${_g(facts.carbs)} г'),
+                ('Жиры', '${_g(facts.fat)} г'),
+                ('Калории', '${_g(facts.kcal)} ккал'),
+              ])
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(value,
+                          style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                      Text(label, style: AppTextStyles.caption),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (facts.protein > 0) ...[
+            const SizedBox(height: AppSizes.xs),
+            Text('${_g(facts.proteinPer100)} г белка на 100 г продукта',
+                style: AppTextStyles.caption),
+            const SizedBox(height: AppSizes.s),
+            OutlinedButton.icon(
+              onPressed: () => ProteinCalculatorSheet.show(context, product),
+              icon: const Icon(Icons.calculate_outlined),
+              label: const Text('Сколько порций нужно мне?'),
+            ),
+          ],
+          if (facts.flavors.isNotEmpty) ...[
+            const SizedBox(height: AppSizes.s),
+            const Text('Вкусы', style: AppTextStyles.body),
+            const SizedBox(height: AppSizes.xs),
+            Wrap(
+              spacing: AppSizes.xs,
+              runSpacing: AppSizes.xs,
+              children: [
+                for (final String flavor in facts.flavors)
+                  Chip(label: Text(flavor), visualDensity: VisualDensity.compact),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// «Пожаловаться» — для покупателей; администратору и самому продавцу
+/// ссылка не нужна.
+class _ComplaintLink extends StatelessWidget {
+  const _ComplaintLink({required this.product});
+
+  final Product product;
+
+  Future<void> _complain(BuildContext context, int userId) async {
+    final AfterSaleRepository repository = context.read<AfterSaleRepository>();
+    if (await repository.hasComplained(userId, product.id!)) {
+      if (context.mounted) {
+        AppMessages.showInfo(context, 'Вы уже пожаловались — администратор посмотрит');
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final (ComplaintReason, String?)? result = await ComplaintSheet.show(context);
+    if (result == null) return;
+    await repository.complain(
+      productId: product.id!,
+      userId: userId,
+      reason: result.$1,
+      text: result.$2,
+    );
+    if (context.mounted) {
+      AppMessages.showSuccess(context, 'Жалоба отправлена администратору');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final User? user = context.watch<AuthState>().currentUser;
+    if (user == null || user.isAdmin || user.id == product.sellerId) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: () => _complain(context, user.id!),
+        icon: const Icon(Icons.flag_outlined, size: 18),
+        label: const Text('Пожаловаться на товар или продавца'),
+        style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+      ),
     );
   }
 }

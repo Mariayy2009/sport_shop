@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../services/moderation/content_checker.dart';
 import 'item_options.dart';
+import 'nutrition_facts.dart';
 
 /// Товар (таблица products).
 class Product {
@@ -34,7 +35,11 @@ class Product {
     this.risk = const [],
     this.photoText,
     this.certificate,
+    this.nutrition,
   });
+
+  /// Пищевая ценность спортпита: белки, углеводы, жиры, калории, вкусы.
+  final NutritionFacts? nutrition;
 
   /// Номер сертификата или декларации о соответствии (обязателен
   /// для спортивного питания).
@@ -124,6 +129,9 @@ class Product {
 
   /// Белок в порции из состава: «В порции 30 г — 24 г белка» → (30, 24).
   (int, int)? get proteinPortion {
+    if (nutrition case final NutritionFacts n when n.protein > 0) {
+      return (n.portion.round(), n.protein.round());
+    }
     final RegExpMatch? m = RegExp(r'порции\s*(\d+)\s*г\s*[—-]\s*(\d+)\s*г\s*белка')
         .firstMatch(composition ?? '');
     return m == null ? null : (int.parse(m.group(1)!), int.parse(m.group(2)!));
@@ -141,6 +149,9 @@ class Product {
   final String? sportName;
 
   bool get isAvailable => stock > 0;
+
+  /// Спортивное питание: другие поля карточки и правила возврата.
+  bool get isFood => (categoryName ?? '').toLowerCase().contains('питани');
 
   /// Нужно ли выбирать размер перед покупкой.
   bool get requiresSize => availableSizes.isNotEmpty;
@@ -201,6 +212,7 @@ class Product {
       risk: _risk(map['risk']),
       photoText: map['photo_text'] as String?,
       certificate: map['certificate'] as String?,
+      nutrition: NutritionFacts.tryParse(map['nutrition'] as String?),
       blockReason: map['block_reason'] as String?,
     );
   }
@@ -226,6 +238,7 @@ class Product {
       'diet': diet.isEmpty ? null : diet.join(','),
       'photo_text': photoText,
       'certificate': certificate,
+      'nutrition': nutrition?.toJson(),
       'rating': rating,
       'seller_id': sellerId,
       'status': isBlocked ? 'blocked' : 'active',
@@ -319,6 +332,9 @@ class Product {
       sellerName: sellerName,
       isBlocked: isBlocked,
       blockReason: blockReason,
+      certificate: certificate,
+      photoText: photoText,
+      nutrition: nutrition,
     );
   }
 

@@ -205,6 +205,37 @@ class LocalFeedbackRepository implements FeedbackRepository {
   }
 
   @override
+  Future<void> replyToReview(int reviewId, String reply) async {
+    final String text = reply.trim();
+    final Database db = await _appDatabase.database;
+    await db.transaction((txn) async {
+      await txn.update(
+        DatabaseSchema.reviews,
+        {
+          'seller_reply': text.isEmpty ? null : text,
+          'seller_reply_at': text.isEmpty ? null : DateTime.now().toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [reviewId],
+      );
+      if (text.isEmpty) return;
+      final List<Map<String, Object?>> rows = await txn.rawQuery(
+        'SELECT r.user_id, r.product_id, p.name FROM ${DatabaseSchema.reviews} r '
+        'JOIN ${DatabaseSchema.products} p ON p.id = r.product_id WHERE r.id = ?',
+        [reviewId],
+      );
+      if (rows.isEmpty) return;
+      await LocalNotificationRepository.push(
+        txn,
+        userId: rows.first['user_id']! as int,
+        title: 'Продавец ответил на ваш отзыв',
+        body: '«${rows.first['name']}»: $text',
+        productId: rows.first['product_id'] as int?,
+      );
+    });
+  }
+
+  @override
   Future<void> answerQuestion(int questionId, String answer) async {
     final Database db = await _appDatabase.database;
     await db.transaction((txn) async {

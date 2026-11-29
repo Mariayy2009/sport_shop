@@ -60,10 +60,17 @@ class AppStates {
       sellerBadges: SellerBadgeState(
         deps.moderationRepository,
         deps.feedbackRepository,
+        deps.afterSaleRepository,
       ),
       notifications: NotificationState(deps.notificationRepository),
     );
     states.auth.addListener(states._onAuthChanged);
+    // Журнал действий: записи администратора подписываются его именем.
+    states.auth.addListener(() {
+      final user = states.auth.currentUser;
+      deps.moderationRepository.actorId =
+          (user?.isAdmin ?? false) ? user!.id : null;
+    });
     return states;
   }
 

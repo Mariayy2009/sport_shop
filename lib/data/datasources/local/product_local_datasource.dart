@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../../../core/utils/formatters.dart';
 import '../../../models/category.dart';
 import '../../../models/item_options.dart';
 import '../../../models/product.dart';
@@ -8,6 +9,7 @@ import '../../../models/product_filter.dart';
 import '../../../models/sport.dart';
 import '../../database/app_database.dart';
 import '../../database/database_schema.dart';
+import '../../repositories/notification_repository.dart';
 import 'product_screening.dart';
 
 /// SQL-запросы к таблицам products, categories, sports.
@@ -136,6 +138,12 @@ class ProductLocalDataSource {
 
   Future<void> updateProduct(Product product) async {
     final Database db = await _appDatabase.database;
+    final List<Map<String, Object?>> before = await db.query(
+      DatabaseSchema.products,
+      columns: ['price'],
+      where: 'id = ?',
+      whereArgs: [product.id],
+    );
     await db.update(
       DatabaseSchema.products,
       product.toMap()..remove('id'),
@@ -143,6 +151,36 @@ class ProductLocalDataSource {
       whereArgs: [product.id],
     );
     await ProductScreening.run(db, product.id!);
+    // «Снизилась цена»: товар в избранном подешевел.
+    final double? oldPrice =
+        before.isEmpty ? null : (before.first['price']! as num).toDouble();
+    if (oldPrice != null && product.price < oldPrice && !product.isBlocked) {
+      await notifyPriceDrop(db, product, oldPrice);
+    }
+  }
+
+  /// Сообщить всем, у кого товар в избранном, что он подешевел.
+  static Future<void> notifyPriceDrop(
+    DatabaseExecutor db,
+    Product product,
+    double oldPrice,
+  ) async {
+    final List<Map<String, Object?>> fans = await db.query(
+      DatabaseSchema.favorites,
+      columns: ['user_id'],
+      where: 'product_id = ?',
+      whereArgs: [product.id],
+    );
+    final int percent = ((1 - product.price / oldPrice) * 100).round();
+    for (final Map<String, Object?> fan in fans) {
+      await LocalNotificationRepository.push(
+        db,
+        userId: fan['user_id']! as int,
+        title: 'Снизилась цена${percent > 0 ? ' на $percent%' : ''}',
+        body: '«${product.name}» из избранного: ${Formatters.price(oldPrice)} → ${Formatters.price(product.price)}',
+        productId: product.id,
+      );
+    }
   }
 
   Future<void> deleteProduct(int id) async {

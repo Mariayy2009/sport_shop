@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../data/repositories/after_sale_repository.dart';
 import '../data/repositories/feedback_repository.dart';
 import '../data/repositories/moderation_repository.dart';
 import '../models/question.dart';
@@ -10,10 +11,15 @@ import '../models/question.dart';
 /// (в том числе о снятом с продажи товаре) и вопросы без ответа.
 /// Показываются на вкладке «Кабинет» и на вкладках внутри кабинета.
 class SellerBadgeState extends ChangeNotifier {
-  SellerBadgeState(this._moderation, this._feedback);
+  SellerBadgeState(this._moderation, this._feedback, [this._afterSale]);
 
   final ModerationRepository _moderation;
   final FeedbackRepository _feedback;
+  final AfterSaleRepository? _afterSale;
+  int _returns = 0;
+
+  /// Заявки на возврат, которые продавец ещё не рассмотрел.
+  int get returns => _returns;
 
   int? _sellerId;
   int _warnings = 0;
@@ -29,7 +35,7 @@ class SellerBadgeState extends ChangeNotifier {
   /// Вопросы покупателей, на которые продавец ещё не ответил.
   int get questions => _questions;
 
-  int get total => _warnings + _questions;
+  int get total => _warnings + _questions + _returns;
 
   /// Магазин работает, заморожен или удалён администратором.
   SellerStatus get status => _status;
@@ -47,7 +53,7 @@ class SellerBadgeState extends ChangeNotifier {
     if (sellerId == null) {
       _status = SellerStatus.active;
       _statusReason = null;
-      _set(0, 0);
+      _set(0, 0, 0);
       return;
     }
     // Администратор может снять товар в любой момент — проверяем
@@ -65,6 +71,7 @@ class SellerBadgeState extends ChangeNotifier {
           await _feedback.getQuestionsForSeller(sellerId);
       final (SellerStatus status, String? reason) = await _moderation.statusOf(sellerId);
       final bool legal = (await _moderation.legalOf(sellerId)).complete;
+      final int returns = await _afterSale?.pendingReturnsCount(sellerId) ?? 0;
       if (_sellerId != sellerId) return;
       if (status != _status || reason != _statusReason || legal != _legalComplete) {
         _status = status;
@@ -72,16 +79,17 @@ class SellerBadgeState extends ChangeNotifier {
         _legalComplete = legal;
         notifyListeners();
       }
-      _set(warnings, questions.where((q) => q.answer == null).length);
+      _set(warnings, questions.where((q) => q.answer == null).length, returns);
     } on Exception catch (error) {
       debugPrint('Не удалось обновить уведомления продавца: $error');
     }
   }
 
-  void _set(int warnings, int questions) {
-    if (warnings == _warnings && questions == _questions) return;
+  void _set(int warnings, int questions, int returns) {
+    if (warnings == _warnings && questions == _questions && returns == _returns) return;
     _warnings = warnings;
     _questions = questions;
+    _returns = returns;
     notifyListeners();
   }
 

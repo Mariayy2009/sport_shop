@@ -11,6 +11,7 @@ import '../../core/utils/app_messages.dart';
 import '../../core/utils/validators.dart';
 import '../../data/repositories/product_repository.dart';
 import '../../models/category.dart';
+import '../../models/nutrition_facts.dart';
 import '../../models/product.dart';
 import '../../services/moderation/photo_text_scanner.dart';
 import '../../models/sport.dart';
@@ -50,6 +51,14 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
   late final TextEditingController _material;
   late final TextEditingController _composition;
   late final TextEditingController _certificate;
+
+  // Шаблон спортпита: пищевая ценность на порцию и вкусы.
+  late final TextEditingController _portion;
+  late final TextEditingController _protein;
+  late final TextEditingController _carbs;
+  late final TextEditingController _fat;
+  late final TextEditingController _kcal;
+  late final TextEditingController _flavors;
   int? _sportId;
   int? _categoryId;
   Set<String> _diet = {};
@@ -82,6 +91,18 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
     _sportId = product?.sportId;
     _categoryId = product?.categoryId;
     _diet = {...?product?.diet};
+    final NutritionFacts? facts = product?.nutrition;
+    String fmt(double? v) => v == null
+        ? ''
+        : v == v.roundToDouble()
+            ? v.toInt().toString()
+            : v.toString();
+    _portion = TextEditingController(text: fmt(facts?.portion));
+    _protein = TextEditingController(text: fmt(facts?.protein));
+    _carbs = TextEditingController(text: fmt(facts?.carbs));
+    _fat = TextEditingController(text: fmt(facts?.fat));
+    _kcal = TextEditingController(text: fmt(facts?.kcal));
+    _flavors = TextEditingController(text: facts?.flavors.join(', ') ?? '');
     _imageUrl = product?.imageUrl;
   }
 
@@ -97,6 +118,12 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
       _material,
       _composition,
       _certificate,
+      _portion,
+      _protein,
+      _carbs,
+      _fat,
+      _kcal,
+      _flavors,
     ]) {
       controller.dispose();
     }
@@ -135,6 +162,87 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
 
   bool _isNutrition(ProductState catalog) => catalog.categories
       .any((c) => c.id == _categoryId && c.name.toLowerCase().contains('питани'));
+
+  static double? _number(TextEditingController c) =>
+      double.tryParse(c.text.trim().replaceAll(',', '.'));
+
+  /// Пищевая ценность из полей формы; null — не спортпит или порция пуста.
+  NutritionFacts? _nutrition(ProductState catalog) {
+    if (!_isNutrition(catalog)) return null;
+    final double? portion = _number(_portion);
+    if (portion == null || portion <= 0) return null;
+    return NutritionFacts(
+      portion: portion,
+      protein: _number(_protein) ?? 0,
+      carbs: _number(_carbs) ?? 0,
+      fat: _number(_fat) ?? 0,
+      kcal: _number(_kcal) ?? 0,
+      flavors: [
+        for (final String f in _flavors.text.split(','))
+          if (f.trim().isNotEmpty) f.trim(),
+      ],
+    );
+  }
+
+  /// Поле «граммы/ккал»: число от 0 до [max], для порции — обязательно.
+  FormFieldValidator<String> _numberValidator(double max, {bool required = false}) =>
+      (value) {
+        final String text = (value ?? '').trim();
+        if (text.isEmpty) return required ? 'Обязательно' : null;
+        final double? v = double.tryParse(text.replaceAll(',', '.'));
+        if (v == null || v < 0) return 'Число';
+        if (v > max) return 'Не больше ${max.toInt()}';
+        return null;
+      };
+
+  Widget _nutritionFields() {
+    Widget field(String label, TextEditingController c, double max, {bool required = false}) =>
+        Expanded(
+          child: AppTextField(
+            label: label,
+            controller: c,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]'))],
+            maxLength: 6,
+            validator: _numberValidator(max, required: required),
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Пищевая ценность на порцию', style: AppTextStyles.sectionTitle),
+        const SizedBox(height: AppSizes.s),
+        Row(children: [
+          field('Порция, г', _portion, 500, required: true),
+          const SizedBox(width: AppSizes.s),
+          field('Калории, ккал', _kcal, 2000),
+        ]),
+        Row(children: [
+          field('Белки, г', _protein, 500),
+          const SizedBox(width: AppSizes.s),
+          field('Углеводы, г', _carbs, 500),
+          const SizedBox(width: AppSizes.s),
+          field('Жиры, г', _fat, 500),
+        ]),
+        AppTextField(
+          label: 'Вкусы',
+          hint: 'Через запятую: шоколад, ваниль, без вкуса',
+          controller: _flavors,
+          maxLength: 120,
+          textCapitalization: TextCapitalization.sentences,
+        ),
+        const Padding(
+          padding: EdgeInsets.only(left: AppSizes.s, top: AppSizes.xxs),
+          child: Text(
+            'Покупатель увидит таблицу БЖУ и вкусы, заработает калькулятор '
+            'белка. Автопроверка сверяет калории с БЖУ.',
+            style: AppTextStyles.caption,
+          ),
+        ),
+        const SizedBox(height: AppSizes.m),
+      ],
+    );
+  }
 
   String? _nullIfEmpty(TextEditingController controller) {
     final String text = controller.text.trim();
@@ -184,6 +292,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
       photoText: photoText,
       certificate: _nullIfEmpty(_certificate),
       diet: _diet.toList(),
+      nutrition: _nutrition(catalog),
       rating: widget.product?.rating,
       reviewsCount: widget.product?.reviewsCount ?? 0,
       // Продавец и статус модерации при правке не меняются. Новый товар
@@ -422,6 +531,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
                   : null,
             ),
             const SizedBox(height: AppSizes.m),
+            if (_isNutrition(catalog)) _nutritionFields(),
             AppTextField(
               label: 'Состав',
               hint: 'Например: сывороточный белок 80%, какао, подсластитель',
@@ -434,8 +544,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
               padding: EdgeInsets.only(left: AppSizes.s, bottom: AppSizes.xs),
               child: Text(
                 'Для спортивного питания — покупатели фильтруют по этим '
-                'отметкам. Белок в порции пишите в составе так: '
-                '«В порции 30 г — 24 г белка» — заработает калькулятор.',
+                'отметкам.',
                 style: AppTextStyles.caption,
               ),
             ),

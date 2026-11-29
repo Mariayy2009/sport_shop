@@ -503,6 +503,22 @@ class SeedData {
         [nutritionCategory],
       );
 
+  /// Пищевая ценность демо-спортпита на порцию.
+  static Future<void> applyNutrition(DatabaseExecutor db) async {
+    const Map<String, String> facts = {
+      'Протеин сывороточный 900 г':
+          '{"portion":30,"protein":24,"carbs":3,"fat":1.5,"kcal":120,"flavors":["Шоколад","Ваниль","Клубника"]}',
+      'Протеин растительный гороховый 750 г':
+          '{"portion":30,"protein":22,"carbs":2,"fat":2,"kcal":115,"flavors":["Какао","Без вкуса"]}',
+      'Изотоник порошок 500 г':
+          '{"portion":35,"protein":0,"carbs":33,"fat":0,"kcal":132,"flavors":["Лимон","Апельсин"]}',
+    };
+    for (final MapEntry<String, String> f in facts.entries) {
+      await db.update(DatabaseSchema.products, {'nutrition': f.value},
+          where: 'name = ? AND nutrition IS NULL', whereArgs: [f.key]);
+    }
+  }
+
   static Future<void> insertNutrition(DatabaseExecutor db) async {
     Future<int?> idOf(String table, String column, String value) async {
       final List<Map<String, Object?>> rows = await db.query(table,
@@ -604,6 +620,7 @@ class SeedData {
     await insertGameScores(db);
     await insertSportShop(db);
     await applyDemoCertificates(db);
+    await applyNutrition(db);
   }
 
   /// Экспонаты «Зала славы» (экспозиция КНУС).

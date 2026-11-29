@@ -21,7 +21,10 @@ void main() {
             statement == DatabaseSchema.createGameScores ||
             statement == DatabaseSchema.createCoupons ||
             statement == DatabaseSchema.createSellerAppeals ||
-            statement == DatabaseSchema.createLawReports) {
+            statement == DatabaseSchema.createLawReports ||
+            statement == DatabaseSchema.createReturns ||
+            statement == DatabaseSchema.createComplaints ||
+            statement == DatabaseSchema.createAdminActions) {
           continue;
         }
         await db.execute(statement
@@ -37,6 +40,10 @@ void main() {
             .replaceAll('risk TEXT,', '')
             .replaceAll('photo_text TEXT,', '')
             .replaceAll('certificate TEXT,', '')
+            .replaceAll('nutrition TEXT,', '')
+            .replaceAll('seller_reply TEXT,', '')
+            .replaceAll('seller_reply_at TEXT,', '')
+            .replaceAll('city TEXT,', '')
             .replaceAll('discount REAL NOT NULL DEFAULT 0,', '')
             .replaceAll('verified INTEGER NOT NULL DEFAULT 0,', '')
             .replaceAll('photos TEXT,', ''));

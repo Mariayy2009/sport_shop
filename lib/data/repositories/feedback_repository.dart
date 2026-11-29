@@ -24,6 +24,9 @@ abstract class FeedbackRepository {
 
   Future<void> deleteReview(int userId, int productId);
 
+  /// Ответ продавца на отзыв; автор отзыва получает уведомление.
+  Future<void> replyToReview(int reviewId, String reply);
+
   Future<List<Question>> getQuestions(int productId);
 
   /// Все вопросы для администратора: сначала без ответа.

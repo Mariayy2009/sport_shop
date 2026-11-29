@@ -9,6 +9,7 @@ import '../../core/routes/main_tab.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/repositories/after_sale_repository.dart';
 import '../../data/repositories/feedback_repository.dart';
 import '../../data/repositories/product_repository.dart';
 import '../../models/enums.dart';
@@ -25,6 +26,7 @@ import '../../widgets/app_scaffold.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/product_image.dart';
+import '../../widgets/return_sheet.dart';
 import '../../widgets/review_sheet.dart';
 import '../../widgets/star_rating.dart';
 import '../../widgets/status_chip.dart';
@@ -47,11 +49,53 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   /// Отзывы пользователя: id товара → отзыв.
   Map<int, Review> _myReviews = const {};
 
+  /// Заявки на возврат по этому заказу: id товара → заявка.
+  Map<int, ReturnRequest> _returns = const {};
+
   @override
   void initState() {
     super.initState();
     _future = context.read<OrderState>().getOrder(widget.orderId);
     _loadReviews();
+    _loadReturns();
+  }
+
+  Future<void> _loadReturns() async {
+    final Map<int, ReturnRequest> returns =
+        await context.read<AfterSaleRepository>().returnsForOrder(widget.orderId);
+    if (mounted) setState(() => _returns = returns);
+  }
+
+  /// Вернуть можно полученный товар в течение 14 дней.
+  bool _canReturn(Order order) =>
+      order.status == OrderStatus.delivered &&
+      order.userId == context.read<AuthState>().currentUser?.id &&
+      DateTime.now().difference(order.createdAt).inDays <=
+          AfterSaleRepository.returnDays;
+
+  Future<void> _return(Order order, OrderItem item) async {
+    final AfterSaleRepository repository = context.read<AfterSaleRepository>();
+    final Product? product =
+        await context.read<ProductRepository>().getProductById(item.productId);
+    if (!mounted) return;
+    final ReturnChoice? choice = await ReturnSheet.show(
+      context,
+      productName: item.productName ?? 'Товар',
+      food: product?.isFood ?? false,
+    );
+    if (choice == null || !mounted) return;
+    await repository.requestReturn(
+      orderId: order.id!,
+      productId: item.productId,
+      userId: order.userId,
+      exchange: choice.exchange,
+      reason: choice.reason,
+      comment: choice.comment,
+    );
+    await _loadReturns();
+    if (mounted) {
+      AppMessages.showSuccess(context, 'Заявка отправлена продавцу');
+    }
   }
 
   Future<void> _loadReviews() async {
@@ -204,6 +248,10 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                                     context.read<AuthState>().currentUser?.id
                             ? () => _review(item)
                             : null,
+                        returnRequest: _returns[item.productId],
+                        onReturn: _canReturn(order) && !_returns.containsKey(item.productId)
+                            ? () => _return(order, item)
+                            : null,
                       ),
                     if (order.status != OrderStatus.delivered)
                       const Padding(
@@ -285,10 +333,20 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 }
 
 class _OrderItemRow extends StatelessWidget {
-  const _OrderItemRow({required this.item, this.review, this.onReview});
+  const _OrderItemRow({
+    required this.item,
+    this.review,
+    this.onReview,
+    this.returnRequest,
+    this.onReturn,
+  });
 
   final OrderItem item;
   final Review? review;
+  final ReturnRequest? returnRequest;
+
+  /// null — вернуть нельзя (не доставлен, прошло 14 дней, заявка есть).
+  final VoidCallback? onReturn;
 
   /// null — оценить пока нельзя.
   final VoidCallback? onReview;
@@ -338,6 +396,33 @@ class _OrderItemRow extends StatelessWidget {
                                   const Text('Ваш отзыв', style: AppTextStyles.caption),
                                 ],
                               ),
+                      ),
+                    ),
+                  if (returnRequest case final ReturnRequest r)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSizes.xs),
+                      child: Text(
+                        '${r.kindLabel}: ${r.statusLabel}'
+                        '${r.reply == null ? '' : ' — ${r.reply}'}',
+                        style: AppTextStyles.caption.copyWith(
+                          color: r.status == 'rejected'
+                              ? AppColors.error
+                              : r.status == 'approved'
+                                  ? AppColors.success
+                                  : AppColors.textSecondary,
+                        ),
+                      ),
+                    )
+                  else if (onReturn != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSizes.xs),
+                      child: InkWell(
+                        onTap: onReturn,
+                        child: Text(
+                          'Вернуть или обменять',
+                          style: AppTextStyles.link
+                              .copyWith(color: AppColors.textSecondary),
+                        ),
                       ),
                     ),
                 ],

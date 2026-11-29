@@ -10,6 +10,7 @@ import '../../core/routes/main_tab.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/repositories/after_sale_repository.dart';
 import '../../data/repositories/feedback_repository.dart';
 import '../../data/repositories/moderation_repository.dart';
 import '../../data/repositories/order_repository.dart';
@@ -69,18 +70,27 @@ class AdminScreen extends StatelessWidget {
               Tab(text: 'Товары'),
               Tab(text: 'Заказы'),
               Tab(text: 'Вопросы'),
+              Tab(text: 'Жалобы'),
+              Tab(text: 'Журнал'),
             ],
           ),
         ),
         const Expanded(
           child: TabBarView(
-            children: [_ReviewTab(), _ProductsTab(), _OrdersTab(), _QuestionsTab()],
+            children: [
+              _ReviewTab(),
+              _ProductsTab(),
+              _OrdersTab(),
+              _QuestionsTab(),
+              _ComplaintsTab(),
+              _ActionLogTab(),
+            ],
           ),
         ),
       ],
     );
     return DefaultTabController(
-      length: 4,
+      length: 6,
       child: embedded
           ? content
           : AppScaffold(
@@ -754,6 +764,146 @@ class _QuestionsTabState extends State<_QuestionsTab>
           ],
         );
       },
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Жалобы и журнал
+// -----------------------------------------------------------------------------
+
+/// Жалобы покупателей. Две жалобы ставят товар в «Проверку», четыре —
+/// скрывают товар продавца до решения.
+class _ComplaintsTab extends StatefulWidget {
+  const _ComplaintsTab();
+
+  @override
+  State<_ComplaintsTab> createState() => _ComplaintsTabState();
+}
+
+class _ComplaintsTabState extends State<_ComplaintsTab> {
+  late final Future<List<Complaint>> _future =
+      context.read<AfterSaleRepository>().complaints();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Complaint>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final List<Complaint> complaints = snapshot.data ?? const [];
+        if (complaints.isEmpty) {
+          return const EmptyState(
+            icon: Icons.flag_outlined,
+            title: 'Жалоб нет',
+            message: 'Покупатель жалуется кнопкой «Пожаловаться» в карточке товара',
+          );
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.all(AppSizes.screenPadding),
+          itemCount: complaints.length,
+          separatorBuilder: (context, index) => const SizedBox(height: AppSizes.s),
+          itemBuilder: (context, index) {
+            final Complaint c = complaints[index];
+            return AppCard(
+              onTap: () => Navigator.of(context)
+                  .pushNamed(AppRoutes.product, arguments: c.productId),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${c.productName ?? 'Товар'} · ${Formatters.date(c.createdAt)}',
+                    style: AppTextStyles.caption,
+                  ),
+                  const SizedBox(height: AppSizes.xxs),
+                  Text(c.reason,
+                      style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w700, color: AppColors.error)),
+                  if (c.text != null) Text(c.text!, style: AppTextStyles.body),
+                  Text('От: ${c.authorName ?? 'покупатель'}',
+                      style: AppTextStyles.caption),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Журнал действий: кто и когда снял товар, заморозил магазин,
+/// ответил на апелляцию.
+class _ActionLogTab extends StatefulWidget {
+  const _ActionLogTab();
+
+  @override
+  State<_ActionLogTab> createState() => _ActionLogTabState();
+}
+
+class _ActionLogTabState extends State<_ActionLogTab> {
+  late Future<List<AdminAction>> _future = _load();
+
+  Future<List<AdminAction>> _load() =>
+      context.read<ModerationRepository>().actionLog();
+
+  static String _time(DateTime t) =>
+      '${Formatters.date(t)} ${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () async {
+        final Future<List<AdminAction>> next = _load();
+        setState(() => _future = next);
+        await next;
+      },
+      child: FutureBuilder<List<AdminAction>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final List<AdminAction> actions = snapshot.data ?? const [];
+          if (actions.isEmpty) {
+            return ListView(
+              children: const [
+                EmptyState(
+                  icon: Icons.history,
+                  title: 'Журнал пуст',
+                  message: 'Здесь появятся действия администраторов: снятие '
+                      'товаров, заморозка магазинов, ответы на апелляции',
+                ),
+              ],
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(AppSizes.screenPadding),
+            itemCount: actions.length,
+            separatorBuilder: (context, index) => const Divider(height: AppSizes.m),
+            itemBuilder: (context, index) {
+              final AdminAction a = actions[index];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_time(a.createdAt)} · ${a.adminName ?? 'Система'}',
+                    style: AppTextStyles.caption,
+                  ),
+                  const SizedBox(height: AppSizes.xxs),
+                  Text('${a.action}: ${a.target}',
+                      style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
+                  if (a.details != null)
+                    Text(a.details!, style: AppTextStyles.bodySecondary),
+                ],
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

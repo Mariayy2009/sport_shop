@@ -10,6 +10,7 @@ import '../../core/routes/main_tab.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/repositories/after_sale_repository.dart';
 import '../../data/repositories/feedback_repository.dart';
 import '../../data/repositories/moderation_repository.dart';
 import '../../data/repositories/order_repository.dart';
@@ -18,6 +19,7 @@ import '../../models/order.dart';
 import '../../models/product.dart';
 import '../../models/product_filter.dart';
 import '../../models/question.dart';
+import '../../models/review.dart';
 import '../../models/user.dart';
 import '../../state/auth_state.dart';
 import '../../state/seller_badge_state.dart';
@@ -26,6 +28,8 @@ import '../../widgets/app_scaffold.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/order_manage_card.dart';
 import '../../widgets/product_image.dart';
+import '../../widgets/seller_reply_box.dart';
+import '../../widgets/star_rating.dart';
 import '../../widgets/text_input_sheet.dart';
 import '../admin/admin_product_screen.dart';
 
@@ -81,7 +85,9 @@ class SellerScreen extends StatelessWidget {
                     const Tab(text: 'Статистика'),
                     const Tab(text: 'Мои товары'),
                     const Tab(text: 'Заказы'),
+                    _BadgeTab(text: 'Возвраты', count: badges.returns),
                     _BadgeTab(text: 'Вопросы', count: badges.questions),
+                    const Tab(text: 'Отзывы'),
                     _BadgeTab(text: 'Предупреждения', count: badges.warnings),
                   ],
                 ),
@@ -92,7 +98,9 @@ class SellerScreen extends StatelessWidget {
                     _StatsTab(sellerId: user.id!),
                     _ProductsTab(sellerId: user.id!),
                     _OrdersTab(sellerId: user.id!),
+                    _ReturnsTab(sellerId: user.id!),
                     _QuestionsTab(sellerId: user.id!),
+                    _ReviewsTab(sellerId: user.id!),
                     _WarningsTab(sellerId: user.id!),
                   ],
                 ),
@@ -100,7 +108,7 @@ class SellerScreen extends StatelessWidget {
             ],
           );
     return DefaultTabController(
-      length: 5,
+      length: 7,
       child: embedded
           ? content
           : AppScaffold(
@@ -526,6 +534,216 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                             .copyWith(color: AppColors.error)
                         : AppTextStyles.bodySecondary,
                   ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Заявки покупателей на возврат и обмен.
+class _ReturnsTab extends StatefulWidget {
+  const _ReturnsTab({required this.sellerId});
+
+  final int sellerId;
+
+  @override
+  State<_ReturnsTab> createState() => _ReturnsTabState();
+}
+
+class _ReturnsTabState extends State<_ReturnsTab> {
+  late Future<List<ReturnRequest>> _future = _load();
+
+  Future<List<ReturnRequest>> _load() =>
+      context.read<AfterSaleRepository>().returnsForSeller(widget.sellerId);
+
+  Future<void> _resolve(ReturnRequest request, bool approve) async {
+    final AfterSaleRepository repository = context.read<AfterSaleRepository>();
+    final String? reply = await TextInputSheet.show(
+      context,
+      title: approve
+          ? '${request.exchange ? 'Одобрить обмен' : 'Одобрить возврат'}'
+          : 'Отклонить заявку',
+      subtitle: '«${request.productName}» · ${request.reason}',
+      hint: approve
+          ? 'Когда заберёт курьер (необязательно)'
+          : 'Почему отказ — покупатель увидит',
+      buttonText: approve ? 'Одобрить' : 'Отклонить',
+      maxLength: 300,
+      initialText: '',
+    );
+    if (reply == null) return;
+    if (!approve && reply.trim().isEmpty) {
+      if (mounted) AppMessages.showWarning(context, 'Напишите причину отказа');
+      return;
+    }
+    await repository.resolveReturn(request.id, approve: approve, reply: reply);
+    if (!mounted) return;
+    AppMessages.showSuccess(context, 'Покупатель получил уведомление');
+    unawaited(context.read<SellerBadgeState>().refresh());
+    setState(() => _future = _load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<ReturnRequest>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final List<ReturnRequest> requests = snapshot.data ?? const [];
+        if (requests.isEmpty) {
+          return const EmptyState(
+            icon: Icons.assignment_return_outlined,
+            title: 'Заявок на возврат нет',
+            message: 'Покупатель оформляет возврат или обмен в своём заказе — '
+                'заявка появится здесь',
+          );
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.all(AppSizes.screenPadding),
+          itemCount: requests.length,
+          separatorBuilder: (context, index) => const SizedBox(height: AppSizes.s),
+          itemBuilder: (context, index) {
+            final ReturnRequest r = requests[index];
+            return AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${r.kindLabel} · заказ ${Formatters.orderNumber(r.orderId)} · '
+                    '${Formatters.date(r.createdAt)}',
+                    style: AppTextStyles.caption,
+                  ),
+                  const SizedBox(height: AppSizes.xxs),
+                  Text(r.productName ?? 'Товар',
+                      style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                  Text('${r.customerName ?? 'Покупатель'}: ${r.reason}',
+                      style: AppTextStyles.body),
+                  if (r.comment != null)
+                    Text('«${r.comment}»', style: AppTextStyles.bodySecondary),
+                  const SizedBox(height: AppSizes.xs),
+                  if (r.isPending)
+                    Wrap(
+                      spacing: AppSizes.s,
+                      children: [
+                        FilledButton(
+                          onPressed: () => _resolve(r, true),
+                          child: const Text('Одобрить'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => _resolve(r, false),
+                          child: const Text('Отклонить'),
+                        ),
+                      ],
+                    )
+                  else
+                    Text(
+                      '${r.statusLabel}${r.reply == null ? '' : ' — ${r.reply}'}',
+                      style: AppTextStyles.bodySecondary.copyWith(
+                        color: r.status == 'approved' ? AppColors.success : AppColors.error,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Отзывы о товарах продавца — можно ответить публично.
+class _ReviewsTab extends StatefulWidget {
+  const _ReviewsTab({required this.sellerId});
+
+  final int sellerId;
+
+  @override
+  State<_ReviewsTab> createState() => _ReviewsTabState();
+}
+
+class _ReviewsTabState extends State<_ReviewsTab> {
+  late Future<List<Review>> _future = _load();
+
+  Future<List<Review>> _load() => context
+      .read<FeedbackRepository>()
+      .getShopReviews(widget.sellerId, limit: 200);
+
+  Future<void> _reply(Review review) async {
+    final FeedbackRepository repository = context.read<FeedbackRepository>();
+    final String? text = await TextInputSheet.show(
+      context,
+      title: 'Ответ на отзыв',
+      subtitle: review.text ?? 'Оценка ${review.rating} из 5',
+      hint: 'Ответ увидят все покупатели под отзывом',
+      buttonText: 'Опубликовать ответ',
+      maxLength: 500,
+      initialText: review.sellerReply ?? '',
+    );
+    if (text == null) return;
+    await repository.replyToReview(review.id!, text);
+    if (!mounted) return;
+    AppMessages.showSuccess(context, 'Ответ опубликован');
+    setState(() => _future = _load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Review>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final List<Review> reviews = snapshot.data ?? const [];
+        if (reviews.isEmpty) {
+          return const EmptyState(
+            icon: Icons.rate_review_outlined,
+            title: 'Отзывов пока нет',
+            message: 'Отзывы покупателей о ваших товарах появятся здесь',
+          );
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.all(AppSizes.screenPadding),
+          itemCount: reviews.length,
+          separatorBuilder: (context, index) => const SizedBox(height: AppSizes.s),
+          itemBuilder: (context, index) {
+            final Review review = reviews[index];
+            return AppCard(
+              onTap: () => _reply(review),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${review.productName ?? 'Товар'} · ${review.authorName ?? 'Покупатель'}',
+                          style: AppTextStyles.caption,
+                        ),
+                      ),
+                      StarRating(rating: review.rating, size: 14),
+                    ],
+                  ),
+                  if (review.text != null) ...[
+                    const SizedBox(height: AppSizes.xxs),
+                    Text(review.text!, style: AppTextStyles.body),
+                  ],
+                  if (review.sellerReply case final String reply)
+                    SellerReplyBox(reply: reply, date: review.sellerReplyAt)
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSizes.xs),
+                      child: Text('Нажмите, чтобы ответить',
+                          style: AppTextStyles.bodySecondary
+                              .copyWith(color: AppColors.accent)),
+                    ),
                 ],
               ),
             );

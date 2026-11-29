@@ -6,6 +6,7 @@ import '../../data/datasources/local/product_local_datasource.dart';
 import '../../data/datasources/local/recommendation_local_datasource.dart';
 import '../../data/datasources/local/session_local_datasource.dart';
 import '../../data/datasources/local/user_local_datasource.dart';
+import '../../data/repositories/after_sale_repository.dart';
 import '../../data/repositories/cart_repository.dart';
 import '../../data/repositories/exhibit_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
@@ -60,6 +61,7 @@ class AppDependencies {
     required this.tryOnRepository,
     required this.preferencesRepository,
     required this.moderationRepository,
+    required this.afterSaleRepository,
     required this.notificationRepository,
     required this.gameRepository,
     this.photoTextScanner = const NoPhotoTextScanner(),
@@ -123,6 +125,7 @@ class AppDependencies {
       tryOnRepository: tryOnRepository ?? LocalTryOnRepository(),
       preferencesRepository: preferences,
       moderationRepository: LocalModerationRepository(database),
+      afterSaleRepository: LocalAfterSaleRepository(database),
       notificationRepository: LocalNotificationRepository(database),
       gameRepository: LocalGameRepository(database),
       photoTextScanner: MlKitPhotoTextScanner.isSupported
@@ -163,6 +166,9 @@ class AppDependencies {
 
   /// Модерация: снятие товаров с продажи, предупреждения продавцам.
   final ModerationRepository moderationRepository;
+
+  /// Возвраты, обмены и жалобы покупателей.
+  final AfterSaleRepository afterSaleRepository;
   final NotificationRepository notificationRepository;
   final GameRepository gameRepository;
 

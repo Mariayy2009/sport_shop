@@ -206,6 +206,40 @@ class SellerLegal {
 }
 
 /// Магазин продавца для администратора: сколько товаров и нарушений.
+/// Запись журнала действий администратора.
+class AdminAction {
+  const AdminAction({
+    required this.id,
+    this.adminName,
+    required this.action,
+    required this.target,
+    this.details,
+    required this.createdAt,
+  });
+
+  factory AdminAction.fromMap(Map<String, Object?> map) => AdminAction(
+        id: map['id']! as int,
+        adminName: map['admin_name'] as String?,
+        action: map['action']! as String,
+        target: map['target']! as String,
+        details: map['details'] as String?,
+        createdAt: DateTime.parse(map['created_at']! as String),
+      );
+
+  final int id;
+
+  /// Кто сделал; null — система (автозаморозка, автопроверка).
+  final String? adminName;
+
+  /// «Снял товар с продажи», «Заморозил магазин»…
+  final String action;
+
+  /// Над чем: название товара или магазина.
+  final String target;
+  final String? details;
+  final DateTime createdAt;
+}
+
 class SellerSummary {
   const SellerSummary({
     required this.userId,
@@ -267,7 +301,7 @@ abstract class ModerationRepository {
   Future<(SellerStatus, String?)> statusOf(int sellerId);
 
   /// Заморозить: товары скрыты из каталога, выставлять новые нельзя.
-  Future<void> freezeSeller(int sellerId, String reason);
+  Future<void> freezeSeller(int sellerId, String reason, {bool automatic = false});
 
   /// Удалить магазин (крайняя мера). Данные не стираются: по апелляции
   /// администратор может магазин восстановить.
@@ -317,6 +351,16 @@ abstract class ModerationRepository {
   /// Перепроверить весь каталог (например, после пополнения списка слов).
   /// Возвращает, сколько товаров попало в очередь.
   Future<int> rescanCatalog();
+
+  /// Кто сейчас работает в админке — пишется в журнал действий.
+  int? actorId;
+
+  /// Журнал: кто и когда снял товар, заморозил магазин, ответил на
+  /// апелляцию. Новые записи сверху.
+  Future<List<AdminAction>> actionLog({int limit = 200});
+
+  /// Записать действие в журнал (используют и другие репозитории).
+  Future<void> logAction(String action, String target, {String? details});
 }
 
 class LocalModerationRepository implements ModerationRepository {
@@ -325,8 +369,71 @@ class LocalModerationRepository implements ModerationRepository {
   final AppDatabase _appDatabase;
 
   @override
+  int? actorId;
+
+  /// Записать в журнал внутри транзакции или вне её.
+  static Future<void> log(
+    DatabaseExecutor db, {
+    int? adminId,
+    required String action,
+    required String target,
+    String? details,
+  }) =>
+      db.insert(DatabaseSchema.adminActions, {
+        'admin_id': adminId,
+        'action': action,
+        'target': target,
+        'details': details == null || details.trim().isEmpty ? null : details.trim(),
+        'created_at': DateTime.now().toIso8601String(),
+      });
+
+  @override
+  Future<void> logAction(String action, String target, {String? details}) async {
+    final Database db = await _appDatabase.database;
+    await log(db, adminId: actorId, action: action, target: target, details: details);
+  }
+
+  @override
+  Future<List<AdminAction>> actionLog({int limit = 200}) async {
+    final Database db = await _appDatabase.database;
+    final List<Map<String, Object?>> rows = await db.rawQuery(
+      "SELECT a.*, TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS admin_name FROM "
+      ' ${DatabaseSchema.adminActions} a '
+      'LEFT JOIN ${DatabaseSchema.users} u ON u.id = a.admin_id '
+      'ORDER BY a.created_at DESC, a.id DESC LIMIT ?',
+      [limit],
+    );
+    return rows.map(AdminAction.fromMap).toList();
+  }
+
+  Future<String> _shop(DatabaseExecutor db, int sellerId) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      DatabaseSchema.sellers,
+      columns: ['shop_name'],
+      where: 'user_id = ?',
+      whereArgs: [sellerId],
+    );
+    return rows.isEmpty ? 'продавец #$sellerId' : '«${rows.first['shop_name']}»';
+  }
+
+  Future<String> _productName(DatabaseExecutor db, int productId) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      DatabaseSchema.products,
+      columns: ['name'],
+      where: 'id = ?',
+      whereArgs: [productId],
+    );
+    return rows.isEmpty ? 'товар #$productId' : '«${rows.first['name']}»';
+  }
+
+  @override
   Future<void> blockProduct(Product product, WarningReason reason, {String? text}) async {
     final Database db = await _appDatabase.database;
+    await log(db,
+        adminId: actorId,
+        action: 'Снял товар с продажи',
+        target: '«${product.name}»',
+        details: [reason.label, if (text != null && text.isNotEmpty) text].join('. '));
     await db.update(
       DatabaseSchema.products,
       {'status': 'blocked', 'block_reason': reason.label},
@@ -497,6 +604,11 @@ class LocalModerationRepository implements ModerationRepository {
       'text': text,
       'created_at': DateTime.now().toIso8601String(),
     });
+    await log(db,
+        adminId: adminId ?? actorId,
+        action: 'Подготовил материалы для полиции',
+        target: productId == null ? await _shop(db, sellerId) : await _productName(db, productId),
+        details: productId == null ? null : await _shop(db, sellerId));
   }
 
   @override
@@ -534,6 +646,11 @@ class LocalModerationRepository implements ModerationRepository {
       where: 'id = ?',
       whereArgs: [product.id],
     );
+    await log(db,
+        adminId: actorId,
+        action: 'Разрешил товар после проверки',
+        target: '«${product.name}»',
+        details: product.risk.map((r) => r.label).join(', '));
     if (product.sellerId != null && product.isPendingReview) {
       await LocalNotificationRepository.push(
         db,
@@ -571,6 +688,10 @@ class LocalModerationRepository implements ModerationRepository {
       where: 'id = ?',
       whereArgs: [productId],
     );
+    await log(db,
+        adminId: actorId,
+        action: 'Вернул товар в продажу',
+        target: await _productName(db, productId));
   }
 
   @override
@@ -588,6 +709,11 @@ class LocalModerationRepository implements ModerationRepository {
       'text': text,
       'created_at': DateTime.now().toIso8601String(),
     });
+    await log(db,
+        adminId: actorId,
+        action: 'Предупредил продавца',
+        target: await _shop(db, sellerId),
+        details: [reason.label, if (text != null && text.isNotEmpty) text].join('. '));
     // Много нарушений подряд — магазин замораживается автоматически.
     // Считаются предупреждения после последней разморозки.
     final List<Map<String, Object?>> seller = await db.query(
@@ -606,6 +732,7 @@ class LocalModerationRepository implements ModerationRepository {
     if (count >= ModerationRepository.autoFreezeWarnings) {
       await freezeSeller(
         sellerId,
+        automatic: true,
         'Автоматически: ${ModerationRepository.autoFreezeWarnings} предупреждения '
         'подряд. Исправьте нарушения и подайте апелляцию',
       );
@@ -646,10 +773,15 @@ class LocalModerationRepository implements ModerationRepository {
   }
 
   @override
-  Future<void> freezeSeller(int sellerId, String reason) async {
+  Future<void> freezeSeller(int sellerId, String reason, {bool automatic = false}) async {
     final Database db = await _appDatabase.database;
     await db.transaction((txn) async {
       await _setStatus(txn, sellerId, SellerStatus.frozen, reason);
+      await log(txn,
+          adminId: automatic ? null : actorId,
+          action: 'Заморозил магазин',
+          target: await _shop(txn, sellerId),
+          details: reason);
       await LocalNotificationRepository.push(
         txn,
         userId: sellerId,
@@ -665,6 +797,11 @@ class LocalModerationRepository implements ModerationRepository {
     final Database db = await _appDatabase.database;
     await db.transaction((txn) async {
       await _setStatus(txn, sellerId, SellerStatus.deleted, reason);
+      await log(txn,
+          adminId: actorId,
+          action: 'Удалил магазин',
+          target: await _shop(txn, sellerId),
+          details: reason);
       await LocalNotificationRepository.push(
         txn,
         userId: sellerId,
@@ -679,6 +816,11 @@ class LocalModerationRepository implements ModerationRepository {
     final Database db = await _appDatabase.database;
     await db.transaction((txn) async {
       await _setStatus(txn, sellerId, SellerStatus.active, null);
+      await log(txn,
+          adminId: actorId,
+          action: 'Восстановил магазин',
+          target: await _shop(txn, sellerId),
+          details: note);
       await LocalNotificationRepository.push(
         txn,
         userId: sellerId,
@@ -765,6 +907,11 @@ class LocalModerationRepository implements ModerationRepository {
       where: 'id = ?',
       whereArgs: [appealId],
     );
+    await log(db,
+        adminId: actorId,
+        action: accept ? 'Принял апелляцию' : 'Отклонил апелляцию',
+        target: await _shop(db, sellerId),
+        details: reply);
     if (accept) {
       await restoreSeller(
         sellerId,

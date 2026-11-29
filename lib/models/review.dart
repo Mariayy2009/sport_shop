@@ -13,7 +13,13 @@ class Review {
     this.photos = const [],
     this.verified = false,
     this.productName,
+    this.sellerReply,
+    this.sellerReplyAt,
   });
+
+  /// Ответ продавца на отзыв — виден всем под отзывом.
+  final String? sellerReply;
+  final DateTime? sellerReplyAt;
 
   /// Название товара — для отзывов на странице магазина.
   final String? productName;
@@ -55,6 +61,8 @@ class Review {
       ],
       verified: (map['verified'] as int? ?? 0) == 1,
       productName: map['product_name'] as String?,
+      sellerReply: map['seller_reply'] as String?,
+      sellerReplyAt: DateTime.tryParse((map['seller_reply_at'] as String?) ?? ''),
       authorName: map['author_name'] as String?,
       authorAvatarPath: map['author_avatar_path'] as String?,
     );

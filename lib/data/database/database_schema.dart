@@ -51,7 +51,10 @@ class DatabaseSchema {
   /// v20: магазин SPORT — продавец со своим аккаунтом (sport@sport.kz);
   ///      данные продавца для проверки, сертификаты, обращения в полицию.
   /// v21: банковский счёт (IBAN), налоговый режим, директор ТОО и его ИИН.
-  static const int version = 21;
+  /// v22: возвраты и обмены (returns), жалобы покупателей (complaints),
+  ///      журнал действий администратора (admin_actions), ответ продавца
+  ///      на отзыв, пищевая ценность спортпита, город доставки.
+  static const int version = 22;
 
   // Имена таблиц
   static const String sports = 'sports';
@@ -75,6 +78,9 @@ class DatabaseSchema {
   static const String coupons = 'coupons';
   static const String sellerAppeals = 'seller_appeals';
   static const String lawReports = 'law_reports';
+  static const String returns = 'returns';
+  static const String complaints = 'complaints';
+  static const String adminActions = 'admin_actions';
 
   /// Порядок создания: сначала таблицы, на которые ссылаются внешние ключи.
   static const List<String> tablesInCreateOrder = [
@@ -99,6 +105,9 @@ class DatabaseSchema {
     coupons,
     sellerAppeals,
     lawReports,
+    returns,
+    complaints,
+    adminActions,
   ];
 
   /// Таблицы прежних версий: удаляются при обновлении схемы.
@@ -144,6 +153,55 @@ class DatabaseSchema {
       tax_regime TEXT,
       director_name TEXT,
       director_iin TEXT''';
+
+  /// Заявки на возврат или обмен: покупатель → продавец.
+  static const String createReturns = '''
+    CREATE TABLE $returns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      product_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      seller_id INTEGER,
+      kind TEXT NOT NULL CHECK (kind IN ('return', 'exchange')),
+      reason TEXT NOT NULL,
+      comment TEXT,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+      reply TEXT,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT,
+      FOREIGN KEY (order_id) REFERENCES $orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES $products(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE CASCADE
+    )
+    ''';
+
+  /// Жалобы покупателей на товар (подделка, запрещённое, обман…).
+  static const String createComplaints = '''
+    CREATE TABLE $complaints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      text TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (product_id) REFERENCES $products(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE CASCADE
+    )
+    ''';
+
+  /// Журнал действий администратора: кто, что, над чем, когда.
+  static const String createAdminActions = '''
+    CREATE TABLE $adminActions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      admin_id INTEGER,
+      action TEXT NOT NULL,
+      target TEXT NOT NULL,
+      details TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (admin_id) REFERENCES $users(id) ON DELETE SET NULL
+    )
+    ''';
 
   /// Материалы, подготовленные администратором для правоохранительных
   /// органов: кто, когда, по какому продавцу и товару.
@@ -315,6 +373,7 @@ class DatabaseSchema {
       risk TEXT,
       photo_text TEXT,
       certificate TEXT,
+      nutrition TEXT,
       FOREIGN KEY (category_id) REFERENCES $categories(id) ON DELETE RESTRICT,
       FOREIGN KEY (sport_id) REFERENCES $sports(id) ON DELETE RESTRICT
     )
@@ -357,6 +416,7 @@ class DatabaseSchema {
         CHECK (delivery_method IN ('courier', 'pickup')),
       tracking_note TEXT,
       discount REAL NOT NULL DEFAULT 0,
+      city TEXT,
       FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE RESTRICT
     )
     ''',
@@ -402,6 +462,8 @@ class DatabaseSchema {
       text TEXT,
       photos TEXT,
       verified INTEGER NOT NULL DEFAULT 0,
+      seller_reply TEXT,
+      seller_reply_at TEXT,
       created_at TEXT NOT NULL,
       UNIQUE (user_id, product_id),
       FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE CASCADE,
@@ -445,6 +507,9 @@ class DatabaseSchema {
     createCoupons,
     createSellerAppeals,
     createLawReports,
+    createReturns,
+    createComplaints,
+    createAdminActions,
     // Индексы для частых выборок: каталог, подбор, история заказов
     'CREATE INDEX idx_products_sport ON $products(sport_id)',
     'CREATE INDEX idx_products_category ON $products(category_id)',

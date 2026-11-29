@@ -16,6 +16,7 @@ import '../state/auth_state.dart';
 import 'app_card.dart';
 import 'product_image.dart';
 import 'review_sheet.dart';
+import 'seller_reply_box.dart';
 import 'star_rating.dart';
 import 'text_input_sheet.dart';
 import 'user_avatar.dart';
@@ -391,6 +392,8 @@ class _ReviewCard extends StatelessWidget {
               ],
             ),
           ],
+          if (review.sellerReply case final String reply)
+            SellerReplyBox(reply: reply, date: review.sellerReplyAt),
         ],
       ),
     );

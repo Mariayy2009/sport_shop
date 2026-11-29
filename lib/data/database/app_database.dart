@@ -158,6 +158,20 @@ class AppDatabase {
       }
       // v21 — те же данные продавца, плюс IBAN, налоговый режим, директор.
       if (oldVersion < 21) await _addSellerLegalColumns(db);
+      if (oldVersion < 22) {
+        for (final String column in [
+          '${DatabaseSchema.products} ADD COLUMN nutrition TEXT',
+          '${DatabaseSchema.reviews} ADD COLUMN seller_reply TEXT',
+          '${DatabaseSchema.reviews} ADD COLUMN seller_reply_at TEXT',
+          '${DatabaseSchema.orders} ADD COLUMN city TEXT',
+        ]) {
+          await db.execute('ALTER TABLE $column');
+        }
+        await db.execute(DatabaseSchema.createReturns);
+        await db.execute(DatabaseSchema.createComplaints);
+        await db.execute(DatabaseSchema.createAdminActions);
+        await SeedData.applyNutrition(db);
+      }
       return;
     }
     for (final String table in DatabaseSchema.tablesInDropOrder) {

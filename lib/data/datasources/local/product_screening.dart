@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../../../models/nutrition_facts.dart';
 import '../../../services/moderation/content_checker.dart';
 import '../../database/database_schema.dart';
 import '../../repositories/notification_repository.dart';
@@ -69,6 +70,13 @@ class ProductScreening {
           [productId, DateTime.now().subtract(const Duration(days: 1)).toIso8601String()],
         )) ??
         0;
+    // Жалобы покупателей: считаем число и читаем текст.
+    final List<Map<String, Object?>> complaints = await db.rawQuery(
+      "SELECT reason || CASE WHEN text IS NULL THEN '' ELSE ': ' || text END AS t "
+      'FROM ${DatabaseSchema.complaints} WHERE product_id = ?',
+      [productId],
+    );
+    final String complaintTexts = texts(complaints);
     final RiskReport report = ContentChecker.check(
       name: p['name']! as String,
       description: p['description'] as String?,
@@ -83,7 +91,10 @@ class ProductScreening {
           ('на фото товара', p['photo_text']! as String),
         if (reviews.isNotEmpty) ('в отзывах покупателей', reviews),
         if (questions.isNotEmpty) ('в вопросах покупателей', questions),
+        if (complaintTexts.isNotEmpty) ('в жалобах покупателей', complaintTexts),
       ],
+      complaints: complaints.length,
+      facts: NutritionFacts.tryParse(p['nutrition'] as String?),
       ordersLastDay: p['seller_id'] == null ? 0 : ordersLastDay,
     );
     final int? sellerId = p['seller_id'] as int?;

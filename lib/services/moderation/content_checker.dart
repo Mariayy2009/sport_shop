@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../search/search_matcher.dart';
+import '../../models/nutrition_facts.dart';
 
 /// Что нашла автопроверка и где.
 class RiskReason {
@@ -150,6 +151,8 @@ class ContentChecker {
     double? medianPrice,
     List<(String, String)> extra = const [],
     int ordersLastDay = 0,
+    int complaints = 0,
+    NutritionFacts? facts,
   }) {
     final List<RiskReason> reasons = _scanText(
       [name, brand ?? '', description ?? '', composition ?? '', material ?? ''].join('\n'),
@@ -187,6 +190,36 @@ class ContentChecker {
         ));
       }
     }
+    // Жалобы покупателей: две — администратор посмотрит, четыре —
+    // товар продавца скрыт до проверки.
+    if (complaints >= 2) {
+      reasons.add(RiskReason(
+        'Жалобы покупателей',
+        '$complaints жалоб на товар',
+        complaints >= 4 ? holdScore : flagScore,
+      ));
+    }
+    // Пищевая ценность должна сходиться: белки + углеводы + жиры не
+    // больше порции, калории ≈ 4·Б + 4·У + 9·Ж.
+    if (facts != null) {
+      final double macros = facts.protein + facts.carbs + facts.fat;
+      if (facts.portion > 0 && macros > facts.portion * 1.05) {
+        reasons.add(RiskReason(
+          'Пищевая ценность не сходится',
+          'Б+Ж+У ${_g(macros)} г больше порции ${_g(facts.portion)} г',
+          flagScore,
+        ));
+      } else if (facts.kcal > 0 && macros > 0) {
+        final double expected = facts.expectedKcal;
+        if ((facts.kcal - expected).abs() > math.max(25, expected * 0.35)) {
+          reasons.add(RiskReason(
+            'Калорийность не сходится с БЖУ',
+            '${_g(facts.kcal)} ккал, по БЖУ ≈ ${expected.round()} ккал',
+            flagScore,
+          ));
+        }
+      }
+    }
     if (ordersLastDay >= 5) {
       reasons.add(RiskReason(
         'Необычно много покупок за сутки',
@@ -196,6 +229,9 @@ class ContentChecker {
     }
     return RiskReport(reasons);
   }
+
+  static String _g(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
   static String _around(String haystack, int at, int length) {
     if (at < 0) return '';
