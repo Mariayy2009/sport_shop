@@ -78,6 +78,10 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
       _taxRegime = legal.taxRegime;
       _director.text = legal.directorName ?? '';
       _directorIin.text = legal.directorIin ?? '';
+      // Правила уже приняты (та же версия) — галочки остаются на месте.
+      final bool agreed =
+          legal.agreedAt != null && legal.rulesVersion == LegalDoc.version;
+      _rules = _goods = _police = agreed;
     });
   }
 

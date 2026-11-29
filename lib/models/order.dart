@@ -21,7 +21,11 @@ class Order {
     this.trackingNote,
     this.discount = 0,
     this.city,
+    this.bonusUsed = 0,
   });
+
+  /// Сколько оплачено бонусами, ₸ (уже вычтено из [totalPrice]).
+  final double bonusUsed;
 
   /// Город доставки или самовывоза.
   final String? city;
@@ -65,6 +69,7 @@ class Order {
       trackingNote: map['tracking_note'] as String?,
       discount: (map['discount'] as num?)?.toDouble() ?? 0,
       city: map['city'] as String?,
+      bonusUsed: (map['bonus_used'] as num?)?.toDouble() ?? 0,
       items: items,
     );
   }
@@ -83,6 +88,7 @@ class Order {
       'delivery_method': deliveryMethod.value,
       'discount': discount,
       'city': city,
+      'bonus_used': bonusUsed,
     };
   }
 
@@ -120,6 +126,7 @@ class Order {
       trackingNote: trackingNote,
       discount: discount,
       city: city,
+      bonusUsed: bonusUsed,
     );
   }
 }

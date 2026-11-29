@@ -24,7 +24,8 @@ void main() {
             statement == DatabaseSchema.createLawReports ||
             statement == DatabaseSchema.createReturns ||
             statement == DatabaseSchema.createComplaints ||
-            statement == DatabaseSchema.createAdminActions) {
+            statement == DatabaseSchema.createAdminActions ||
+            statement == DatabaseSchema.createBonuses) {
           continue;
         }
         await db.execute(statement
@@ -43,7 +44,10 @@ void main() {
             .replaceAll('nutrition TEXT,', '')
             .replaceAll('seller_reply TEXT,', '')
             .replaceAll('seller_reply_at TEXT,', '')
+            .replaceAll('saved_city TEXT,', '')
+            .replaceAll('saved_address TEXT,', '')
             .replaceAll('city TEXT,', '')
+            .replaceAll('bonus_used REAL NOT NULL DEFAULT 0,', '')
             .replaceAll('discount REAL NOT NULL DEFAULT 0,', '')
             .replaceAll('verified INTEGER NOT NULL DEFAULT 0,', '')
             .replaceAll('photos TEXT,', ''));

@@ -7,6 +7,7 @@ import '../database/app_database.dart';
 import '../database/database_schema.dart';
 import '../datasources/local/product_screening.dart';
 import 'feedback_repository.dart';
+import 'bonus_repository.dart';
 import 'notification_repository.dart';
 
 /// Отзывы и вопросы в SQLite (таблицы reviews и questions).
@@ -116,6 +117,15 @@ class LocalFeedbackRepository implements FeedbackRepository {
           ..['verified'] = bought ? 1 : 0,
       );
       await _recalculate(txn, review.productId);
+      // Бонусы за полезный отзыв о купленном товаре.
+      await BonusRepository.awardForReview(
+        txn,
+        userId: review.userId,
+        productId: review.productId,
+        text: review.text,
+        hasPhotos: review.photos.isNotEmpty,
+        verified: bought,
+      );
       // Отзыв может выдать «прикрытие» — товар перепроверяется.
       await ProductScreening.run(txn, review.productId);
     });

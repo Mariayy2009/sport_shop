@@ -7,6 +7,7 @@ import '../../data/datasources/local/recommendation_local_datasource.dart';
 import '../../data/datasources/local/session_local_datasource.dart';
 import '../../data/datasources/local/user_local_datasource.dart';
 import '../../data/repositories/after_sale_repository.dart';
+import '../../data/repositories/bonus_repository.dart';
 import '../../data/repositories/cart_repository.dart';
 import '../../data/repositories/exhibit_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
@@ -64,6 +65,7 @@ class AppDependencies {
     required this.moderationRepository,
     required this.afterSaleRepository,
     required this.demoDataService,
+    required this.bonusRepository,
     required this.notificationRepository,
     required this.gameRepository,
     this.photoTextScanner = const NoPhotoTextScanner(),
@@ -135,6 +137,7 @@ class AppDependencies {
       preferencesRepository: preferences,
       moderationRepository: moderationRepository,
       afterSaleRepository: afterSaleRepository,
+      bonusRepository: LocalBonusRepository(database),
       demoDataService: DemoDataService(
         database: database,
         products: productRepository,
@@ -190,6 +193,9 @@ class AppDependencies {
 
   /// «Демо-режим» администратора для защиты проекта.
   final DemoDataService demoDataService;
+
+  /// Бонусы за отзывы.
+  final BonusRepository bonusRepository;
   final NotificationRepository notificationRepository;
   final GameRepository gameRepository;
 

@@ -5,7 +5,11 @@ import 'package:sport_shop/data/datasources/local/session_local_datasource.dart'
 import 'package:sport_shop/data/repositories/after_sale_repository.dart';
 import 'package:sport_shop/data/repositories/moderation_repository.dart';
 import 'package:sport_shop/data/repositories/preferences_repository.dart';
+import 'package:sport_shop/core/constants/kz_delivery.dart';
+import 'package:sport_shop/data/repositories/bonus_repository.dart';
 import 'package:sport_shop/models/app_notification.dart';
+import 'package:sport_shop/models/cart_item.dart';
+import 'package:sport_shop/state/order_state.dart';
 import 'package:sport_shop/models/enums.dart';
 import 'package:sport_shop/models/nutrition_facts.dart';
 import 'package:sport_shop/models/order.dart';
@@ -229,5 +233,52 @@ void main() {
             .first
             .label,
         'Калорийность не сходится с БЖУ');
+  });
+
+  test('бонусы: за отзыв о купленном товаре один раз, списание в заказе', () async {
+    final User buyer = await login('ivan@mail.kz', 'Ivan1234');
+    final Product plant = await productNamed('Протеин растительный гороховый 750 г');
+    // Без покупки бонусов нет.
+    await deps.feedbackRepository.saveReview(Review(
+        userId: buyer.id!, productId: plant.id!, rating: 5,
+        text: 'Отличный протеин, вкус какао понравился', createdAt: DateTime.now()));
+    expect(await deps.bonusRepository.balance(buyer.id!), 0);
+    final Order order = await deps.orderRepository.createOrder(Order(
+      userId: buyer.id!,
+      status: OrderStatus.newOrder,
+      totalPrice: plant.price,
+      createdAt: DateTime.now(),
+      items: [OrderItem(productId: plant.id!, quantity: 1, price: plant.price)],
+    ));
+    await deps.orderRepository.updateStatus(order.id!, OrderStatus.delivered);
+    await deps.feedbackRepository.saveReview(Review(
+        userId: buyer.id!, productId: plant.id!, rating: 5,
+        text: 'Отличный протеин, вкус какао понравился', createdAt: DateTime.now(),
+        photos: const ['assets/images/products/plant_protein.jpg']));
+    expect(await deps.bonusRepository.balance(buyer.id!), 250);
+    // Повторный отзыв на тот же товар бонусов не даёт.
+    await deps.feedbackRepository.saveReview(Review(
+        userId: buyer.id!, productId: plant.id!, rating: 4,
+        text: 'Поменял оценку, но всё равно хороший', createdAt: DateTime.now()));
+    expect(await deps.bonusRepository.balance(buyer.id!), 250);
+    expect(BonusRepository.spendable(250, 500), 150);
+
+    final Product drink = await productNamed('Изотоник порошок 500 г');
+    final OrderState state = OrderState(deps.orderRepository);
+    final CartItem item = CartItem(product: drink);
+    final Order paid = await state.placeOrder(
+      userId: buyer.id!,
+      items: [item],
+      customerName: 'Иван Петров',
+      phone: '+7 700 000 00 00',
+      deliveryMethod: DeliveryMethod.courier,
+      address: 'г. Алматы, пр. Абая, 1',
+      city: KzDelivery.byName('Алматы'),
+      bonus: 100,
+      addressToSave: 'пр. Абая, 1',
+    );
+    expect(paid.bonusUsed, 100);
+    expect(await deps.bonusRepository.balance(buyer.id!), 150);
+    expect(await deps.orderRepository.savedAddress(buyer.id!), ('Алматы', 'пр. Абая, 1'));
   });
 }

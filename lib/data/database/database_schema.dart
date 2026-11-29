@@ -54,7 +54,9 @@ class DatabaseSchema {
   /// v22: возвраты и обмены (returns), жалобы покупателей (complaints),
   ///      журнал действий администратора (admin_actions), ответ продавца
   ///      на отзыв, пищевая ценность спортпита, город доставки.
-  static const int version = 22;
+  /// v23: бонусы за отзывы (bonuses), списание бонусов в заказе,
+  ///      сохранённый адрес доставки покупателя.
+  static const int version = 23;
 
   // Имена таблиц
   static const String sports = 'sports';
@@ -81,6 +83,7 @@ class DatabaseSchema {
   static const String returns = 'returns';
   static const String complaints = 'complaints';
   static const String adminActions = 'admin_actions';
+  static const String bonuses = 'bonuses';
 
   /// Порядок создания: сначала таблицы, на которые ссылаются внешние ключи.
   static const List<String> tablesInCreateOrder = [
@@ -108,6 +111,7 @@ class DatabaseSchema {
     returns,
     complaints,
     adminActions,
+    bonuses,
   ];
 
   /// Таблицы прежних версий: удаляются при обновлении схемы.
@@ -186,6 +190,21 @@ class DatabaseSchema {
       text TEXT,
       created_at TEXT NOT NULL,
       FOREIGN KEY (product_id) REFERENCES $products(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE CASCADE
+    )
+    ''';
+
+  /// Бонусы: + за отзыв о купленном товаре, − при оплате заказа.
+  /// Баланс — сумма amount. 1 бонус = 1 ₸.
+  static const String createBonuses = '''
+    CREATE TABLE $bonuses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      amount INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      product_id INTEGER,
+      order_id INTEGER,
+      created_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE CASCADE
     )
     ''';
@@ -322,6 +341,8 @@ class DatabaseSchema {
       last_name TEXT,
       phone TEXT,
       avatar_path TEXT,
+      saved_city TEXT,
+      saved_address TEXT,
       created_at TEXT NOT NULL
     )
     ''',
@@ -417,6 +438,7 @@ class DatabaseSchema {
       tracking_note TEXT,
       discount REAL NOT NULL DEFAULT 0,
       city TEXT,
+      bonus_used REAL NOT NULL DEFAULT 0,
       FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE RESTRICT
     )
     ''',
@@ -510,6 +532,7 @@ class DatabaseSchema {
     createReturns,
     createComplaints,
     createAdminActions,
+    createBonuses,
     // Индексы для частых выборок: каталог, подбор, история заказов
     'CREATE INDEX idx_products_sport ON $products(sport_id)',
     'CREATE INDEX idx_products_category ON $products(category_id)',

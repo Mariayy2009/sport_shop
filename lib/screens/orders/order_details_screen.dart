@@ -197,7 +197,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
         final double itemsTotal =
             order.items.fold(0, (sum, item) => sum + item.total);
-        final double delivery = order.totalPrice + order.discount - itemsTotal;
+        final double delivery =
+            order.totalPrice + order.discount + order.bonusUsed - itemsTotal;
 
         return AppScaffold(
           title: title,
@@ -310,6 +311,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       SummaryRow(
                         label: 'Скидка по промокоду',
                         value: '−${Formatters.price(order.discount)}',
+                      ),
+                    if (order.bonusUsed > 0)
+                      SummaryRow(
+                        label: 'Оплачено бонусами',
+                        value: '−${Formatters.price(order.bonusUsed)}',
                       ),
                     SummaryRow(
                       label: 'Доставка',

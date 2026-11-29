@@ -7,6 +7,7 @@ import '../../services/demo_data_service.dart';
 import '../../services/media_storage.dart';
 import '../../state/product_state.dart';
 import '../../state/data_source_state.dart';
+import '../../widgets/bonus_sheet.dart';
 import '../../widgets/photo_action_sheet.dart';
 import '../../widgets/shop_server_sheet.dart';
 import '../../widgets/user_avatar.dart';
@@ -36,29 +37,35 @@ class ProfileScreen extends StatelessWidget {
   /// Демо-режим: одна кнопка наполняет приложение данными для показа.
   Future<void> _fillDemo(BuildContext context) async {
     final DemoDataService demo = context.read<DemoDataService>();
-    if (await demo.isFilled()) {
-      if (context.mounted) {
-        AppMessages.showInfo(context, 'Демо-данные уже добавлены');
-      }
-      return;
-    }
+    final bool again = await demo.isFilled();
     if (!context.mounted) return;
     final bool ok = await AppMessages.showConfirmDialog(
       context,
       title: 'Демо-режим',
-      message: 'Добавить демонстрационные данные: заказы, отзывы, возврат, '
-          'жалобы, подозрительный товар в очереди и апелляцию магазина?',
-      confirmText: 'Добавить',
+      message: again
+          ? 'Демо-данные уже есть. Удалить их и создать заново — со всеми '
+              'заказами, отзывами, жалобами, возвратом и апелляцией?'
+          : 'Добавить демонстрационные магазины, товары, заказы, отзывы, '
+              'возврат, жалобы, подозрительные товары и апелляцию?',
+      confirmText: again ? 'Пересоздать' : 'Добавить',
     );
     if (!ok || !context.mounted) return;
-    final List<String> added = await demo.fill();
-    if (!context.mounted) return;
-    unawaited(context.read<ProductState>().loadProducts());
-    AppMessages.showInfoDialog(
-      context,
-      title: 'Демо-данные добавлены',
-      message: [for (final String line in added) '• $line'].join('\n'),
-    );
+    final ProductState catalog = context.read<ProductState>();
+    try {
+      final List<String> added = await demo.fill();
+      unawaited(catalog.loadProducts());
+      if (!context.mounted) return;
+      AppMessages.showInfoDialog(
+        context,
+        title: 'Демо-данные готовы',
+        message: [for (final String line in added) '• $line'].join('\n'),
+      );
+    } catch (error) {
+      debugPrint('Демо-режим: $error');
+      if (context.mounted) {
+        AppMessages.showError(context, 'Не удалось создать демо-данные: $error');
+      }
+    }
   }
 
   Future<void> _logout(BuildContext context) async {
@@ -233,6 +240,11 @@ class ProfileScreen extends StatelessWidget {
               icon: Icons.favorite_border,
               title: 'Избранное',
               onTap: () => Navigator.of(context).pushNamed(AppRoutes.favorites),
+            ),
+            _MenuItem(
+              icon: Icons.card_giftcard_outlined,
+              title: 'Бонусы за отзывы',
+              onTap: () => BonusSheet.show(context, authState.currentUser!.id!),
             ),
           ],
           // Покупательские разделы продавцу и администратору не нужны.

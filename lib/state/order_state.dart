@@ -80,6 +80,8 @@ class OrderState extends ChangeNotifier {
     Coupon? coupon,
     KzCity? city,
     PickupPoint? pickupPoint,
+    int bonus = 0,
+    String? addressToSave,
   }) async {
     if (items.isEmpty) throw const AppException('Корзина пуста');
 
@@ -91,7 +93,8 @@ class OrderState extends ChangeNotifier {
       final Order order = Order(
         userId: userId,
         status: OrderStatus.newOrder,
-        totalPrice: itemsTotal - discount + deliveryPrice(deliveryMethod, city),
+        totalPrice: itemsTotal - discount + deliveryPrice(deliveryMethod, city) - bonus,
+        bonusUsed: bonus.toDouble(),
         city: city?.name,
         discount: discount,
         createdAt: DateTime.now(),
@@ -116,6 +119,19 @@ class OrderState extends ChangeNotifier {
         ],
       );
       final Order saved = await _repository.createOrder(order);
+      // Город и адрес запоминаются — в следующий раз вводить не нужно.
+      if (city != null) {
+        final (String?, String?) previous = await _repository.savedAddress(userId);
+        await _repository.saveAddress(
+          userId,
+          city.name,
+          deliveryMethod == DeliveryMethod.courier
+              ? (addressToSave?.trim().isEmpty ?? true)
+                  ? previous.$2
+                  : addressToSave!.trim()
+              : previous.$2,
+        );
+      }
       _orders = [saved, ..._orders];
       return saved;
     } finally {

@@ -172,6 +172,16 @@ class AppDatabase {
         await db.execute(DatabaseSchema.createAdminActions);
         await SeedData.applyNutrition(db);
       }
+      if (oldVersion < 23) {
+        for (final String column in [
+          '${DatabaseSchema.users} ADD COLUMN saved_city TEXT',
+          '${DatabaseSchema.users} ADD COLUMN saved_address TEXT',
+          '${DatabaseSchema.orders} ADD COLUMN bonus_used REAL NOT NULL DEFAULT 0',
+        ]) {
+          await db.execute('ALTER TABLE $column');
+        }
+        await db.execute(DatabaseSchema.createBonuses);
+      }
       return;
     }
     for (final String table in DatabaseSchema.tablesInDropOrder) {

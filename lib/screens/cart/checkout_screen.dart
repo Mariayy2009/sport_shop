@@ -30,7 +30,10 @@ import '../../widgets/custom_button.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/summary_row.dart';
 import '../../services/location_service.dart';
+import 'city_map_screen.dart';
 import 'pickup_map_screen.dart';
+import '../../data/repositories/bonus_repository.dart';
+import '../../data/repositories/order_repository.dart';
 
 /// Оформление заказа (фрейм Figma «заказ»).
 class CheckoutScreen extends StatefulWidget {
@@ -92,6 +95,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   AppSizes.screenPadding, 0, AppSizes.screenPadding, AppSizes.s),
               child: Text('Город доставки', style: AppTextStyles.sectionTitle),
             ),
+            ListTile(
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('Выбрать на карте Казахстана'),
+              onTap: () async {
+                final NavigatorState sheet = Navigator.of(context);
+                final KzCity? picked = await CityMapScreen.open(context, _city);
+                if (picked != null) sheet.pop(picked);
+              },
+            ),
+            const Divider(height: 1),
             for (final KzCity c in KzDelivery.cities)
               ListTile(
                 title: Text(c.name),
@@ -147,7 +160,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _name = TextEditingController(text: user?.fullName ?? '');
     _phone = TextEditingController(text: user?.phone ?? '');
     _email = TextEditingController(text: user?.email ?? '');
+    if (user?.id != null) _loadSaved(user!.id!);
   }
+
+  /// Бонусы на счёте и списывать ли их в этом заказе.
+  int _bonusBalance = 0;
+  bool _useBonus = false;
+
+  /// Адрес с прошлого заказа — подставляется, его можно изменить.
+  Future<void> _loadSaved(int userId) async {
+    final OrderRepository orders = context.read<OrderRepository>();
+    final BonusRepository bonuses = context.read<BonusRepository>();
+    final (String? city, String? address) = await orders.savedAddress(userId);
+    final int balance = await bonuses.balance(userId);
+    if (!mounted) return;
+    setState(() {
+      if (KzDelivery.byName(city) case final KzCity saved) {
+        _city = saved;
+        _point = saved.points.first;
+      }
+      if (address != null && _address.text.isEmpty) _address.text = address;
+      _bonusBalance = balance;
+    });
+  }
+
+  int _bonusFor(double total) =>
+      _useBonus ? BonusRepository.spendable(_bonusBalance, total) : 0;
 
   @override
   void dispose() {
@@ -180,9 +218,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final User user = context.read<AuthState>().currentUser!;
     final GameRepository games = context.read<GameRepository>();
     final Coupon? coupon = _coupon;
-    final double total = cart.selectedTotal -
+    final double beforeBonus = cart.selectedTotal -
         OrderState.discountFor(cart.selectedItems, coupon) +
         OrderState.deliveryPrice(_deliveryMethod, _city);
+    final int bonus = _bonusFor(beforeBonus);
+    final double total = beforeBonus - bonus;
 
     final bool confirmed = await AppMessages.showConfirmDialog(
       context,
@@ -205,6 +245,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         coupon: coupon,
         city: _city,
         pickupPoint: _point,
+        bonus: bonus,
+        addressToSave: _address.text,
       );
       if (coupon != null) await games.useCoupon(coupon.id);
       // Убираем только купленное — неотмеченное остаётся в корзине.
@@ -231,6 +273,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final bool isPlacing = context.watch<OrderState>().isPlacing;
     final double delivery = OrderState.deliveryPrice(_deliveryMethod, _city);
     final double discount = OrderState.discountFor(cart.selectedItems, _coupon);
+    final int bonus = _bonusFor(cart.selectedTotal - discount + delivery);
 
     if (cart.isEmpty) {
       return AppScaffold(
@@ -337,7 +380,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             if (_deliveryMethod == DeliveryMethod.courier)
               AppTextField(
                 label: 'Адрес доставки',
-                hint: 'Улица, дом, квартира',
+                hint: 'Улица, дом, квартира — сохраним для следующих заказов',
                 controller: _address,
                 maxLength: 150,
                 validator: _validateAddress,
@@ -396,6 +439,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 }),
                 child: Text('Убрать промокод ${_coupon!.code}'),
               ),
+            if (_bonusBalance > 0) ...[
+              const SizedBox(height: AppSizes.m),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _useBonus,
+                onChanged: (on) => setState(() => _useBonus = on),
+                title: Text('Оплатить бонусами (на счёте $_bonusBalance)'),
+                subtitle: const Text('Бонусы за отзывы: 1 бонус = 1 ₸, до 30% заказа'),
+              ),
+            ],
             const SizedBox(height: AppSizes.l),
             AppCard(
               child: Column(
@@ -424,9 +477,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     label: 'Доставка',
                     value: delivery == 0 ? 'Бесплатно' : Formatters.price(delivery),
                   ),
+                  if (bonus > 0)
+                    SummaryRow(
+                      label: 'Бонусами',
+                      value: '−${Formatters.price(bonus.toDouble())}',
+                    ),
                   SummaryRow(
                     label: 'Итого',
-                    value: Formatters.price(cart.selectedTotal - discount + delivery),
+                    value: Formatters.price(cart.selectedTotal - discount + delivery - bonus),
                     isTotal: true,
                   ),
                   const SizedBox(height: AppSizes.xs),

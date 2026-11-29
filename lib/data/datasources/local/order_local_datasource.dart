@@ -10,6 +10,7 @@ import '../../repositories/notification_repository.dart';
 import '../../repositories/order_repository.dart';
 import 'product_screening.dart';
 import '../../database/database_schema.dart';
+import '../../repositories/bonus_repository.dart';
 
 /// SQL-запросы к таблицам orders и order_items.
 class OrderLocalDataSource {
@@ -26,6 +27,20 @@ class OrderLocalDataSource {
         DatabaseSchema.orders,
         order.toMap()..remove('id'),
       );
+
+      // Оплата бонусами: не больше, чем есть на счёте.
+      if (order.bonusUsed > 0) {
+        final int balance = Sqflite.firstIntValue(await txn.rawQuery(
+              'SELECT COALESCE(SUM(amount), 0) FROM ${DatabaseSchema.bonuses} WHERE user_id = ?',
+              [order.userId],
+            )) ??
+            0;
+        if (balance < order.bonusUsed) {
+          throw const AppException('Бонусов на счёте меньше, чем указано');
+        }
+        await BonusRepository.spend(txn,
+            userId: order.userId, amount: order.bonusUsed.round(), orderId: orderId);
+      }
 
       final List<OrderItem> savedItems = [];
       for (final OrderItem item in order.items) {
@@ -53,6 +68,29 @@ class OrderLocalDataSource {
 
       return order.copyWith(id: orderId, items: savedItems);
     });
+  }
+
+  /// Адрес доставки, сохранённый с прошлого заказа: (город, адрес).
+  Future<(String?, String?)> savedAddress(int userId) async {
+    final Database db = await _appDatabase.database;
+    final List<Map<String, Object?>> rows = await db.query(
+      DatabaseSchema.users,
+      columns: ['saved_city', 'saved_address'],
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+    if (rows.isEmpty) return (null, null);
+    return (rows.first['saved_city'] as String?, rows.first['saved_address'] as String?);
+  }
+
+  Future<void> saveAddress(int userId, String? city, String? address) async {
+    final Database db = await _appDatabase.database;
+    await db.update(
+      DatabaseSchema.users,
+      {'saved_city': city, 'saved_address': address},
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
   }
 
   Future<List<Order>> getOrdersByUser(int userId) async {

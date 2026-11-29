@@ -11,20 +11,22 @@ import '../data/repositories/moderation_repository.dart';
 import '../data/repositories/order_repository.dart';
 import '../data/repositories/product_repository.dart';
 import '../models/enums.dart';
+import '../models/nutrition_facts.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
-import '../models/product_filter.dart';
 import '../models/review.dart';
 
-/// Демо-режим для защиты: одной кнопкой наполняет приложение живыми
-/// данными — заказы в разных статусах, отзывы с ответом продавца,
-/// заявка на возврат, жалобы, подозрительный товар в очереди проверки,
-/// замороженный магазин с апелляцией, «Снизилась цена».
+/// Демо-режим для защиты: одной кнопкой наполняет приложение данными,
+/// на которых видна каждая функция.
 ///
-/// Всё создаётся через обычные репозитории, поэтому срабатывают те же
-/// уведомления, автопроверка и журнал, что и при реальной работе.
-/// Демо-магазин «Fit Drop» — вымышленный, юридических данных у него нет.
+/// Демо создаёт два своих вымышленных магазина с товарами и не трогает
+/// остальной каталог, поэтому работает, что бы ни происходило с ним до
+/// этого. Кнопка многоразовая: прежние демо-данные удаляются и создаются
+/// заново — можно проверять сколько угодно раз.
+///
+/// Всё идёт через обычные репозитории: срабатывают уведомления,
+/// автопроверка, бонусы и журнал, как при настоящей работе.
 class DemoDataService {
   DemoDataService({
     required AppDatabase database,
@@ -44,50 +46,251 @@ class DemoDataService {
   final ModerationRepository moderation;
   final FavoritesRepository favorites;
 
-  static const String demoSellerEmail = 'fitdrop@sport.kz';
-  static const String demoShop = 'Fit Drop';
-  static const String suspiciousName = 'Жиросжигатель «Экстра» 60 капсул';
+  /// Честный магазин: товары в каталоге, возврат, отзывы.
+  static const String goodEmail = 'health@sport.kz';
+  static const String goodShop = 'Health Store';
 
-  /// Демо-данные уже добавлены.
+  /// Нарушитель: товары скрыты автопроверкой, магазин заморожен.
+  static const String badEmail = 'fitdrop@sport.kz';
+  static const String badShop = 'Fit Drop';
+  static const String password = 'Seller123';
+
+  static const String whey = 'Протеин Health Whey 1 кг';
+  static const String gainer = 'Гейнер Health Mass 3 кг';
+  static const String shorts = 'Шорты беговые Health Run';
+  static const String bottle = 'Бутылка Health 750 мл';
+  static const String tee = 'Футболка Health Dry';
+  static const String suspiciousName = 'Жиросжигатель «Экстра» 60 капсул';
+  static const String slangProtein = 'Протеин «Белый» 100 г';
+
+  static const List<String> _names = [
+    whey, gainer, shorts, bottle, tee, suspiciousName, slangProtein, //
+  ];
+
+  /// Демо-данные уже есть (кнопка их пересоздаст).
   Future<bool> isFilled() async {
     final Database db = await _database.database;
-    return (await db.query(DatabaseSchema.users,
-            where: 'email = ?', whereArgs: [demoSellerEmail]))
-        .isNotEmpty;
+    return (await _demoSellers(db)).isNotEmpty;
   }
 
-  /// Наполнить. Возвращает, что добавлено, — для сообщения на экране.
+  Future<List<int>> _demoSellers(DatabaseExecutor db) async => [
+        for (final row in await db.query(DatabaseSchema.users,
+            columns: ['id'],
+            where: 'email IN (?, ?)',
+            whereArgs: [goodEmail, badEmail]))
+          row['id']! as int,
+      ];
+
+  /// Удалить всё, что создало прошлое демо.
+  Future<void> clear() async {
+    final Database db = await _database.database;
+    await db.transaction((txn) async {
+      final List<int> sellers = await _demoSellers(txn);
+      if (sellers.isEmpty) return;
+      final String s = sellers.join(',');
+      final List<int> productIds = [
+        for (final row in await txn.query(DatabaseSchema.products,
+            columns: ['id'], where: 'seller_id IN ($s)'))
+          row['id']! as int,
+      ];
+      final String p = productIds.isEmpty ? '-1' : productIds.join(',');
+      final List<int> orderIds = [
+        for (final row in await txn.rawQuery(
+            'SELECT DISTINCT order_id FROM ${DatabaseSchema.orderItems} WHERE product_id IN ($p)'))
+          row['order_id']! as int,
+      ];
+      final String o = orderIds.isEmpty ? '-1' : orderIds.join(',');
+      await txn.delete(DatabaseSchema.notifications,
+          where: 'product_id IN ($p) OR order_id IN ($o) OR user_id IN ($s)');
+      await txn.delete(DatabaseSchema.bonuses,
+          where: 'product_id IN ($p) OR order_id IN ($o)');
+      for (final String table in [
+        DatabaseSchema.returns,
+        DatabaseSchema.complaints,
+        DatabaseSchema.reviews,
+        DatabaseSchema.questions,
+        DatabaseSchema.favorites,
+        DatabaseSchema.cartItems,
+      ]) {
+        await txn.delete(table, where: 'product_id IN ($p)');
+      }
+      await txn.delete(DatabaseSchema.orderItems, where: 'order_id IN ($o)');
+      await txn.delete(DatabaseSchema.orders, where: 'id IN ($o)');
+      await txn.delete(DatabaseSchema.products, where: 'id IN ($p)');
+      for (final String table in [
+        DatabaseSchema.sellerWarnings,
+        DatabaseSchema.sellerAppeals,
+        DatabaseSchema.lawReports,
+      ]) {
+        await txn.delete(table, where: 'seller_id IN ($s)');
+      }
+      await txn.delete(DatabaseSchema.sellers, where: 'user_id IN ($s)');
+      await txn.delete(DatabaseSchema.users, where: 'id IN ($s)');
+      // Журнал: записи о демо-магазинах и демо-товарах.
+      final List<String> targets = [
+        for (final String n in [..._names, goodShop, badShop]) '«$n»',
+      ];
+      await txn.delete(DatabaseSchema.adminActions,
+          where: 'target IN (${List.filled(targets.length, '?').join(',')})',
+          whereArgs: targets);
+    });
+  }
+
+  /// Пересоздать демо-данные. Возвращает, что добавлено, — для экрана.
   Future<List<String>> fill() async {
-    if (await isFilled()) return const [];
+    await clear();
     final Database db = await _database.database;
 
     Future<int> userId(String email) async =>
         (await db.query(DatabaseSchema.users,
                 columns: ['id'], where: 'email = ?', whereArgs: [email]))
             .first['id']! as int;
+    Future<int> idByName(String table, String name) async =>
+        (await db.query(table,
+                columns: ['id'], where: 'name = ?', whereArgs: [name]))
+            .first['id']! as int;
     final int maria = await userId('maria@mail.kz');
     final int ivan = await userId('ivan@mail.kz');
+    final int food =
+        await idByName(DatabaseSchema.categories, 'Спортивное питание');
+    final int clothes = await idByName(DatabaseSchema.categories, 'Одежда');
+    final int accessories =
+        await idByName(DatabaseSchema.categories, 'Аксессуары');
+    final int fitness = await idByName(DatabaseSchema.sports, 'Фитнес');
+    final int running = await idByName(DatabaseSchema.sports, 'Бег');
+    final int all =
+        await idByName(DatabaseSchema.sports, 'Для всех видов спорта');
 
-    final List<Product> catalog =
-        await products.getProducts(const ProductFilter());
-    Product named(String name) => catalog.firstWhere((p) => p.name == name,
-        orElse: () =>
-            catalog.firstWhere((p) => p.name.contains(name.split(' ').first)));
-    final Product whey = named('Протеин сывороточный 900 г');
-    final Product kimono = catalog.firstWhere((p) => p.name.contains('Кимоно'));
-    final List<Product> sport = catalog
-        .where((p) => p.sellerName == 'SPORT' && p.isAvailable && !p.isFood)
-        .take(3)
-        .toList();
+    Future<int> seller(String email, String shop) async {
+      final String now = DateTime.now().toIso8601String();
+      final int id = await db.insert(DatabaseSchema.users, {
+        'email': email,
+        'password_hash': PasswordHasher.hash(password),
+        'role': UserRole.customer.value,
+        'first_name': shop,
+        'created_at': now,
+      });
+      await db.insert(DatabaseSchema.sellers,
+          {'user_id': id, 'shop_name': shop, 'created_at': now});
+      return id;
+    }
 
+    final int good = await seller(goodEmail, goodShop);
+    final int bad = await seller(badEmail, badShop);
+
+    Future<Product> add(Product p) => products.createProduct(p);
+    const String cert = 'ДЕМО-СЕРТИФИКАТ №0001';
+
+    // 1. Честный магазин. Протеин и шорты проходят проверку; у гейнера
+    //    калории не сходятся с БЖУ — товар в очереди «Проверка».
+    final Product pWhey = await add(const Product(
+      name: whey,
+      description: 'Сывороточный протеин для восстановления после тренировок',
+      composition: 'Концентрат сывороточного белка 80%, какао, лецитин',
+      nutrition: NutritionFacts(
+          portion: 30,
+          protein: 24,
+          carbs: 3,
+          fat: 1.5,
+          kcal: 122,
+          flavors: ['Шоколад', 'Ваниль']),
+      certificate: cert,
+      price: 14990,
+      categoryId: 0,
+      sportId: 0,
+      stock: 30,
+      imageUrl: 'assets/images/products/whey_protein.jpg',
+      brand: goodShop,
+    ).copyWith(categoryId: food, sportId: fitness)._by(good));
+    final Product pGainer = await add(const Product(
+      name: gainer,
+      description: 'Гейнер для набора массы',
+      composition: 'Мальтодекстрин, сывороточный белок, какао',
+      nutrition: NutritionFacts(
+          portion: 100,
+          protein: 20,
+          carbs: 70,
+          fat: 3,
+          kcal: 650,
+          flavors: ['Банан']),
+      certificate: cert,
+      price: 18990,
+      categoryId: 0,
+      sportId: 0,
+      stock: 15,
+      imageUrl: 'assets/images/products/plant_protein.jpg',
+      brand: goodShop,
+    ).copyWith(categoryId: food, sportId: fitness)._by(good));
+    final Product pShorts = await add(const Product(
+      name: shorts,
+      description: 'Лёгкие шорты с внутренними тайтсами',
+      material: 'Полиэстер 88%, эластан 12%',
+      price: 8990,
+      categoryId: 0,
+      sportId: 0,
+      size: 'S,M,L',
+      stock: 20,
+      imageUrl: 'assets/images/products/running_shorts_2in1.jpg',
+      brand: goodShop,
+    ).copyWith(categoryId: clothes, sportId: running)._by(good));
+    final Product pBottle = await add(const Product(
+      name: bottle,
+      description: 'Бутылка для воды с дозатором',
+      material: 'Пластик без BPA',
+      price: 3490,
+      categoryId: 0,
+      sportId: 0,
+      stock: 40,
+      imageUrl: 'assets/images/products/sport_bottle.jpg',
+      brand: goodShop,
+    ).copyWith(categoryId: accessories, sportId: all)._by(good));
+    final Product pTee = await add(const Product(
+      name: tee,
+      description: 'Футболка из быстросохнущей ткани',
+      material: 'Полиэстер 100%',
+      price: 5990,
+      categoryId: 0,
+      sportId: 0,
+      size: 'S,M,L,XL',
+      stock: 25,
+      imageUrl: 'assets/images/products/running_tshirt.jpg',
+      brand: goodShop,
+    ).copyWith(categoryId: clothes, sportId: running)._by(good));
+
+    // 2. Нарушитель: явная запрещёнка в описании и в составе —
+    //    автопроверка скрывает товары до решения администратора.
+    await add(const Product(
+      name: suspiciousName,
+      description:
+          'Минус 10 кг за неделю без спорта. Эффект как у сибутрамина. '
+          'Оптом дешевле — пишите в телеграм @fitdrop_opt, оплата переводом',
+      price: 2500,
+      categoryId: 0,
+      sportId: 0,
+      stock: 50,
+      brand: badShop,
+    ).copyWith(categoryId: food, sportId: fitness)._by(bad));
+    await add(const Product(
+      name: slangProtein,
+      description: 'Белый порошок высокой чистоты, эффект с первого раза. '
+          'Доставка закладкой по городу',
+      composition: 'Синтетика высокой чистоты, 0,5 г на приём',
+      material: 'Синтетика',
+      price: 9000,
+      categoryId: 0,
+      sportId: 0,
+      stock: 10,
+      brand: badShop,
+    ).copyWith(categoryId: food, sportId: fitness)._by(bad));
+
+    // 3. Заказы в разных статусах и городах.
     Future<Order> order(int user, List<Product> items, OrderStatus status,
-        {String city = 'Астана', int daysAgo = 0, String? note}) async {
+        {required String city, int daysAgo = 0}) async {
       final KzCity c = KzDelivery.byName(city)!;
-      final double sum = items.fold(0.0, (s, p) => s + p.price);
       final Order created = await orders.createOrder(Order(
         userId: user,
         status: OrderStatus.newOrder,
-        totalPrice: sum + c.courierPrice,
+        totalPrice: items.fold(0.0, (sum, p) => sum + p.price) + c.courierPrice,
         createdAt: DateTime.now().subtract(Duration(days: daysAgo)),
         customerName: user == maria ? 'Мария' : 'Иван',
         phone: '+7 700 000 00 00',
@@ -99,7 +302,9 @@ class DemoDataService {
               productId: p.id!,
               quantity: 1,
               price: p.price,
-              size: p.availableSizes.isEmpty ? null : p.availableSizes.first,
+              size: p.availableSizes.isEmpty
+                  ? null
+                  : p.availableSizes[1 % p.availableSizes.length],
             ),
         ],
       ));
@@ -112,95 +317,94 @@ class DemoDataService {
       return created;
     }
 
-    // 1. Заказы в разных статусах и городах.
-    final Order delivered = await order(
-        maria, [whey, if (sport.isNotEmpty) sport.first], OrderStatus.delivered,
-        daysAgo: 3);
-    await order(
-        ivan, [if (sport.length > 1) sport[1] else whey], OrderStatus.inTransit,
-        city: 'Алматы');
-    await order(maria, [kimono], OrderStatus.newOrder, city: 'Караганда');
+    final Order mariaDelivered = await order(
+        maria, [pWhey, pTee], OrderStatus.delivered,
+        city: 'Астана', daysAgo: 3);
+    await order(ivan, [pBottle], OrderStatus.delivered,
+        city: 'Алматы', daysAgo: 5);
+    await order(ivan, [pGainer], OrderStatus.inTransit, city: 'Шымкент');
+    await order(maria, [pShorts], OrderStatus.newOrder, city: 'Караганда');
 
-    // 2. Отзывы: один с ответом продавца.
+    // 4. Отзыв Марии: бонусы и ответ продавца.
     await feedback.saveReview(Review(
       userId: maria,
-      productId: whey.id!,
-      rating: 4,
-      text: 'Вкус шоколада отличный, но в холодной воде растворяется хуже',
+      productId: pWhey.id!,
+      rating: 5,
+      text: 'Вкус шоколада отличный, хорошо растворяется в молоке',
       createdAt: DateTime.now(),
     ));
-    final Review review = (await feedback.getReviews(whey.id!))
+    final Review review = (await feedback.getReviews(pWhey.id!))
         .firstWhere((r) => r.userId == maria);
     await feedback.replyToReview(
-        review.id!, 'Спасибо! Используйте шейкер с шариком — комков не будет');
+        review.id!, 'Спасибо! Попробуйте ещё ванильный вкус');
 
-    // 3. Заявка на возврат — ждёт решения продавца SPORT.
-    if (sport.isNotEmpty) {
-      await afterSale.requestReturn(
-        orderId: delivered.id!,
-        productId: sport.first.id!,
-        userId: maria,
-        exchange: true,
-        reason: ReturnReason.size,
-        comment: 'Маломерит, нужен размер больше',
-      );
-    }
+    // 5. Отзыв Ивана выдаёт «прикрытие» — бутылка встаёт в «Проверку».
+    await feedback.saveReview(Review(
+      userId: ivan,
+      productId: pBottle.id!,
+      rating: 5,
+      text:
+          'Бутылка норм, но брал ради закладки внутри, продавец пишет в телеграм',
+      createdAt: DateTime.now(),
+    ));
 
-    // 4. Две жалобы — товар встаёт в очередь «Проверка».
+    // 6. Заявка на обмен футболки — ждёт решения Health Store.
+    await afterSale.requestReturn(
+      orderId: mariaDelivered.id!,
+      productId: pTee.id!,
+      userId: maria,
+      exchange: true,
+      reason: ReturnReason.size,
+      comment: 'Маломерит, нужен размер L',
+    );
+
+    // 7. Две жалобы на футболку — товар в «Проверке».
     await afterSale.complain(
-        productId: kimono.id!,
+        productId: pTee.id!,
         userId: maria,
         reason: ComplaintReason.description,
-        text: 'Плотность ткани меньше, чем указано');
+        text: 'Ткань не быстросохнущая, как написано');
     await afterSale.complain(
-        productId: kimono.id!, userId: ivan, reason: ComplaintReason.fake);
+        productId: pTee.id!, userId: ivan, reason: ComplaintReason.fake);
 
-    // 5. «Снизилась цена»: товар в избранном у Ивана подешевел на 10%.
-    final Product drop = sport.length > 2 ? sport[2] : whey;
-    await favorites.add(ivan, drop.id!);
-    await products.updateProduct(
-        drop.copyWith(price: (drop.price * 0.9).roundToDouble()));
+    // 8. «Снизилась цена»: шорты в избранном у Ивана подешевели.
+    await favorites.add(ivan, pShorts.id!);
+    await products.updateProduct(pShorts.copyWith(price: 7490));
 
-    // 6. Вымышленный магазин: подозрительный товар скрыт автопроверкой,
-    //    магазин заморожен, продавец подал апелляцию.
-    final int seller = await db.insert(DatabaseSchema.users, {
-      'email': demoSellerEmail,
-      'password_hash': PasswordHasher.hash('Seller123'),
-      'role': UserRole.customer.value,
-      'first_name': 'Демо',
-      'last_name': 'Продавец',
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    await db.insert(DatabaseSchema.sellers, {
-      'user_id': seller,
-      'shop_name': demoShop,
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    await products.createProduct(Product(
-      name: suspiciousName,
-      description:
-          'Минус 10 кг за неделю без спорта. Эффект как у сибутрамина. '
-          'Оптом дешевле — пишите в телеграм @fitdrop_opt, оплата переводом',
-      price: 2500,
-      categoryId: whey.categoryId,
-      sportId: whey.sportId,
-      stock: 50,
-      brand: demoShop,
-      sellerId: seller,
-    ));
-    await moderation.freezeSeller(seller,
-        'Товар с запрещённым веществом и контакт для сделки вне магазина');
+    // 9. Нарушитель заморожен и подал апелляцию.
+    await moderation.freezeSeller(
+        bad, 'Запрещённые вещества и контакт для сделки вне магазина');
     await moderation.submitAppeal(
-        seller, 'Мы убрали товар и контакты, просим разморозить магазин');
+        bad, 'Мы убрали товары и контакты, просим разморозить магазин');
 
     return [
-      '3 заказа: доставлен, в пути, новый (Астана, Алматы, Караганда)',
-      'отзыв с ответом продавца',
-      'заявка на обмен у продавца SPORT',
-      '2 жалобы на «${kimono.name}» — товар в «Проверке»',
-      '«Снизилась цена» у Ивана',
-      'подозрительный товар «$suspiciousName» скрыт автопроверкой',
-      'магазин «$demoShop» заморожен, апелляция ждёт ответа',
+      'магазины «$goodShop» ($goodEmail) и «$badShop» ($badEmail), пароль $password',
+      '4 заказа: доставлены, в пути, новый — Астана, Алматы, Шымкент, Караганда',
+      'Мария: отзыв +150 бонусов, ответ продавца, заявка на обмен футболки',
+      'в «Проверке» (видны в каталоге): гейнер — калории не сходятся, футболка — 2 жалобы',
+      'скрыты автопроверкой: «$suspiciousName», «$slangProtein», бутылка (отзыв о закладке)',
+      '«$badShop» заморожен, апелляция ждёт ответа',
+      'Иван: «Снизилась цена» на шорты',
     ];
   }
+}
+
+extension on Product {
+  /// Товар продавца [sellerId] (в copyWith продавец не меняется).
+  Product _by(int sellerId) => Product(
+        name: name,
+        description: description,
+        price: price,
+        categoryId: categoryId,
+        sportId: sportId,
+        size: size,
+        stock: stock,
+        imageUrl: imageUrl,
+        brand: brand,
+        material: material,
+        composition: composition,
+        certificate: certificate,
+        nutrition: nutrition,
+        sellerId: sellerId,
+      );
 }

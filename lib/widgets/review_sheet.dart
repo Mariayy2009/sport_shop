@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/constants/app_colors.dart';
+import '../data/repositories/bonus_repository.dart';
 import '../core/constants/app_sizes.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/utils/app_messages.dart';
@@ -133,6 +134,13 @@ class _ReviewSheetState extends State<ReviewSheet> {
               ),
             ),
             const SizedBox(height: AppSizes.m),
+            Text(
+              'За отзыв от ${BonusRepository.minReviewLength} символов — '
+              '+${BonusRepository.reviewBonus} бонусов, с фото — ещё '
+              '+${BonusRepository.photoBonus}. Бонусами можно оплатить доставку',
+              style: AppTextStyles.caption.copyWith(color: AppColors.success),
+            ),
+            const SizedBox(height: AppSizes.xs),
             TextField(
               controller: _text,
               minLines: 3,

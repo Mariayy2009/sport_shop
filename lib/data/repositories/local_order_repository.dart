@@ -33,6 +33,13 @@ class LocalOrderRepository implements OrderRepository {
   Future<SellerStats> sellerStats(int sellerId) => _dataSource.sellerStats(sellerId);
 
   @override
+  Future<(String?, String?)> savedAddress(int userId) => _dataSource.savedAddress(userId);
+
+  @override
+  Future<void> saveAddress(int userId, String? city, String? address) =>
+      _dataSource.saveAddress(userId, city, address);
+
+  @override
   Future<void> updateTracking(int orderId, String? note) =>
       _dataSource.updateTracking(orderId, note);
 }

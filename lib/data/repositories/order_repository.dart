@@ -23,6 +23,11 @@ abstract class OrderRepository {
 
   /// Продажи товаров продавца: штуки, выручка, самый популярный товар.
   Future<SellerStats> sellerStats(int sellerId);
+
+  /// Адрес с прошлого заказа: (город, улица и дом) — не вводить заново.
+  Future<(String?, String?)> savedAddress(int userId);
+
+  Future<void> saveAddress(int userId, String? city, String? address);
 }
 
 /// Статистика продавца для вкладки «Статистика».

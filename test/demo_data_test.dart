@@ -5,12 +5,13 @@ import 'package:sport_shop/data/datasources/local/session_local_datasource.dart'
 import 'package:sport_shop/data/repositories/moderation_repository.dart';
 import 'package:sport_shop/data/repositories/preferences_repository.dart';
 import 'package:sport_shop/models/product.dart';
+import 'package:sport_shop/models/product_filter.dart';
 import 'package:sport_shop/services/assistant/ai_key_store.dart';
 import 'package:sport_shop/services/demo_data_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
-  test('демо-режим: заказы, возврат, жалобы, подозрительный товар, апелляция',
+  test('демо-режим многоразовый: все проверки видны, повтор пересоздаёт',
       () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
@@ -21,27 +22,44 @@ void main() {
       preferencesRepository: InMemoryPreferencesRepository(),
     );
     final DemoDataService demo = deps.demoDataService;
-    expect(await demo.isFilled(), isFalse);
-    final List<String> added = await demo.fill();
-    expect(added, isNotEmpty);
-    expect(await demo.isFilled(), isTrue);
-    expect(await demo.fill(), isEmpty, reason: 'повторно не добавляется');
+    final int maria = (await deps.authService.login(
+            email: 'maria@mail.kz', password: 'Maria123', rememberMe: false))
+        .id!;
 
-    final List<Product> queue = await deps.moderationRepository.reviewQueue();
-    expect(queue.map((p) => p.name), contains(DemoDataService.suspiciousName));
+    for (int run = 0; run < 2; run++) {
+      expect(await demo.fill(), isNotEmpty);
+      final List<Product> queue = await deps.moderationRepository.reviewQueue();
+      Product q(String name) => queue.firstWhere((p) => p.name == name);
+      expect(q(DemoDataService.suspiciousName).isPendingReview, isTrue);
+      expect(q(DemoDataService.slangProtein).isPendingReview, isTrue);
+      expect(q(DemoDataService.gainer).risk.map((r) => r.label),
+          contains('Калорийность не сходится с БЖУ'));
+      expect(q(DemoDataService.tee).risk.map((r) => r.label),
+          contains('Жалобы покупателей'));
+      expect(q(DemoDataService.bottle).isPendingReview, isTrue);
+      expect(queue.where((p) => p.name == DemoDataService.whey), isEmpty,
+          reason: 'нормальный протеин проходит проверку');
+      expect(q(DemoDataService.suspiciousName).risk.map((r) => r.label),
+          contains('Запрещённое вещество в БАД'));
+
+      final List<SellerAppeal> appeals =
+          await deps.moderationRepository.pendingAppeals();
+      expect(appeals.where((a) => a.shopName == DemoDataService.badShop),
+          hasLength(1));
+      expect((await deps.afterSaleRepository.complaints()).length, 2);
+      expect(await deps.bonusRepository.balance(maria), 150);
+      final List<Product> catalog =
+          await deps.productRepository.getProducts(const ProductFilter());
+      expect(
+          catalog.where((p) => p.name == DemoDataService.whey), hasLength(1));
+      expect(catalog.firstWhere((p) => p.name == DemoDataService.shorts).price,
+          7490);
+    }
     expect(
-      queue
-          .firstWhere((p) => p.name == DemoDataService.suspiciousName)
-          .isPendingReview,
-      isTrue,
+      (await deps.moderationRepository.actionLog()).where((a) =>
+          a.target == '«${DemoDataService.badShop}»' &&
+          a.action == 'Заморозил магазин'),
+      hasLength(1),
     );
-    expect(queue.any((p) => p.risk.any((r) => r.label == 'Жалобы покупателей')),
-        isTrue);
-    final List<SellerAppeal> appeals =
-        await deps.moderationRepository.pendingAppeals();
-    expect(appeals.map((a) => a.shopName), contains(DemoDataService.demoShop));
-    expect((await deps.afterSaleRepository.complaints()).length, 2);
-    final List<AdminAction> log = await deps.moderationRepository.actionLog();
-    expect(log.map((a) => a.action), contains('Заморозил магазин'));
   });
 }
