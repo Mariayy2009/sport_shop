@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'body_pose.dart';
 import 'body_shading.dart';
@@ -153,6 +154,51 @@ class GarmentScan {
   final bool isBottom;
 
   final Set<ScanView> seen = {};
+
+  /// Цвет кожи продавца (Y, Cb, Cr) — снимается с лица, пока он стоит
+  /// лицом к камере. По нему из снимка убираются голые ноги и руки:
+  /// в примерку попадает только вещь.
+  (double, double, double)? skin;
+
+  static (double, double, double) ycc(int r, int g, int b) => (
+        0.299 * r + 0.587 * g + 0.114 * b,
+        128 - 0.168736 * r - 0.331264 * g + 0.5 * b,
+        128 + 0.5 * r - 0.418688 * g - 0.081312 * b,
+      );
+
+  /// Пиксель похож на кожу: близко к цвету лица или, если лица не было,
+  /// в обычном для кожи диапазоне оттенков.
+  bool isSkin(int r, int g, int b) {
+    final (double y, double cb, double cr) = ycc(r, g, b);
+    final (double, double, double)? face = skin;
+    if (face != null) {
+      return (cb - face.$2).abs() < 11 &&
+          (cr - face.$3).abs() < 11 &&
+          y > face.$1 * 0.4 &&
+          y < face.$1 * 1.7;
+    }
+    return y > 60 && cr > 138 && cr < 173 && cb > 77 && cb < 127;
+  }
+
+  /// Запомнить цвет кожи с лица (кадр спереди, лицо видно).
+  void sampleSkin(ScanFrame frame, BodyPose pose) {
+    final BodyPoint? nose = pose[BodyJoint.nose];
+    if (nose == null || nose.confidence < 0.8) return;
+    final ui.Color? color = BodyShading.skinColor(
+      planes: frame.planes,
+      bytesPerRow: frame.bytesPerRow,
+      bytesPerPixel: frame.bytesPerPixel,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      rotation: frame.rotation,
+      mirror: frame.mirror,
+      bgra: frame.bgra,
+      noseX: nose.x,
+      noseY: nose.y,
+    );
+    if (color == null) return;
+    skin = ycc((color.r * 255).round(), (color.g * 255).round(), (color.b * 255).round());
+  }
   ScanShot? front;
   ScanShot? back;
 
@@ -243,18 +289,58 @@ class GarmentScan {
     return null;
   }
 
-  /// Новый кадр. Возвращает, какой стороной человек к камере.
+  /// Сторону нужно удерживать столько, чтобы она засчиталась…
+  static const Duration hold = Duration(milliseconds: 900);
+
+  /// …и не раньше, чем через столько после предыдущей: человек
+  /// поворачивается медленно, сканер не должен его обгонять.
+  static const Duration gap = Duration(milliseconds: 1500);
+
+  /// Какую сторону ждём следующей: строго по порядку поворота.
+  ScanView? get next {
+    for (final ScanView view in ScanView.values) {
+      if (!seen.contains(view)) return view;
+    }
+    return null;
+  }
+
+  ScanView? _candidate;
+  DateTime? _candidateSince;
+  DateTime? _lastStageAt;
+
+  /// Новый кадр. Возвращает, какой стороной человек к камере сейчас;
+  /// в [seen] сторона попадает, только если это следующая по порядку,
+  /// она держится [hold] и прошло [gap] после предыдущей.
   ScanView? addPose(BodyPose pose, {DateTime? now}) {
-    final ScanView? view = viewOf(pose, now: now);
-    if (view == null) return null;
+    final DateTime time = now ?? DateTime.now();
+    final bool manualBack = _backUntil != null && time.isBefore(_backUntil!);
+    final ScanView? view = viewOf(pose, now: time);
+    if (view == null) {
+      _candidate = null;
+      return null;
+    }
     if (view == ScanView.sideA && seen.contains(ScanView.front) && !_sawSideAfterFront) {
       _sawSideAfterFront = true;
-      _sideAt = now ?? DateTime.now();
+      _sideAt = time;
     }
-    if (view == ScanView.back) _backUntil = null;
-    // Бок засчитываем только после переда: так видно, что человек
-    // действительно поворачивается, а не просто стоит.
-    if (view == ScanView.front || seen.contains(ScanView.front)) seen.add(view);
+    if (view != _candidate) {
+      _candidate = view;
+      _candidateSince = time;
+    }
+    final bool held = time.difference(_candidateSince!) >= hold;
+    final bool rested = _lastStageAt == null || time.difference(_lastStageAt!) >= gap;
+    // Кнопка «Снять спину»: продавец сам сказал, что повернулся.
+    if (manualBack && view == ScanView.back && held && seen.contains(ScanView.front)) {
+      seen.addAll([ScanView.sideA, ScanView.back]);
+      _backUntil = null;
+      _lastStageAt = time;
+      return view;
+    }
+    if (view == next && held && rested) {
+      seen.add(view);
+      _lastStageAt = time;
+      if (view == ScanView.back) _backUntil = null;
+    }
     return view;
   }
 
@@ -263,6 +349,13 @@ class GarmentScan {
 
   bool wantsShot(ScanView view, BodyPose pose) {
     if (view != ScanView.front && view != ScanView.back) return false;
+    // Перед — пока человек не повернулся; спину — только когда очередь
+    // дошла до неё (иначе в «спину» попал бы кадр спереди).
+    if (view == ScanView.front && seen.contains(ScanView.sideA)) return false;
+    if (view == ScanView.back &&
+        (!seen.contains(ScanView.sideA) || seen.contains(ScanView.sideB))) {
+      return false;
+    }
     final ScanShot? current = view == ScanView.front ? front : back;
     return current == null || scoreOf(pose) > current.score * 1.03;
   }
@@ -318,6 +411,8 @@ class GarmentScan {
     if (outHeight < 16) return null;
 
     final Uint8List rgba = Uint8List(outWidth * outHeight * 4);
+    // Кожа в кадре (ноги под шортами, руки из рукавов) — отметки.
+    final Uint8List skinAt = Uint8List(outWidth * outHeight);
     final bool hasMask = frame.mask != null && frame.maskWidth > 0;
     for (int y = 0; y < outHeight; y++) {
       for (int x = 0; x < outWidth; x++) {
@@ -342,6 +437,7 @@ class GarmentScan {
         );
         if (rgb == null) continue;
         final int i = (y * outWidth + x) * 4;
+        if (alpha > 128 && isSkin(rgb[0], rgb[1], rgb[2])) skinAt[y * outWidth + x] = 1;
         // Цвет умножен на прозрачность — так Flutter рисует пиксели.
         rgba[i] = rgb[0] * alpha ~/ 255;
         rgba[i + 1] = rgb[1] * alpha ~/ 255;
@@ -349,6 +445,8 @@ class GarmentScan {
         rgba[i + 3] = alpha;
       }
     }
+
+    _removeSkin(rgba, skinAt, outWidth, outHeight, waistRow: ((hipY - top) * scale).round());
 
     // Опорные линии в пикселях снимка. Ширины — с теми же коэффициентами,
     // что у фото товара в FittedGarmentPainter (плечо +20% с каждой
@@ -375,5 +473,60 @@ class GarmentScan {
               hipSpan: math.max(hipDist * 1.7, shoulderDist * 1.15) * scale,
             ),
     );
+  }
+
+  /// Убирает из снимка кожу: всё ниже края вещи (где начинаются голые
+  /// ноги) и отдельные пятна кожи. Если сама вещь цвета кожи (бежевые
+  /// шорты), кожу не трогаем — иначе вырезали бы вещь.
+  static void _removeSkin(
+    Uint8List rgba,
+    Uint8List skinAt,
+    int w,
+    int h, {
+    required int waistRow,
+  }) {
+    int person(int y) {
+      int n = 0;
+      for (int x = 0; x < w; x++) {
+        if (rgba[(y * w + x) * 4 + 3] > 128) n++;
+      }
+      return n;
+    }
+
+    int skinInRow(int y) {
+      int n = 0;
+      for (int x = 0; x < w; x++) {
+        if (skinAt[y * w + x] == 1) n++;
+      }
+      return n;
+    }
+
+    // Вещь у пояса почти вся «кожа» — значит, вещь цвета кожи.
+    final int from = waistRow.clamp(0, h - 1);
+    int body = 0, skinNear = 0;
+    for (int y = math.max(0, from - 4); y < math.min(h, from + 4); y++) {
+      body += person(y);
+      skinNear += skinInRow(y);
+    }
+    if (body == 0 || skinNear / body > 0.5) return;
+
+    // Край вещи: ниже пояса три ряда подряд больше чем наполовину кожа.
+    int hem = h;
+    int run = 0;
+    for (int y = from; y < h; y++) {
+      final int p = person(y);
+      final bool bare = p > 0 && skinInRow(y) / p > 0.5;
+      run = bare ? run + 1 : 0;
+      if (run == 3) {
+        hem = y - 2;
+        break;
+      }
+    }
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        final int k = y * w + x;
+        if (y >= hem || skinAt[k] == 1) rgba.fillRange(k * 4, k * 4 + 4, 0);
+      }
+    }
   }
 }

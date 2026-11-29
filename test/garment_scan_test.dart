@@ -25,30 +25,53 @@ BodyPose person({double width = 0.2, bool face = true, double? nose}) {
 }
 
 void main() {
-  test('поворот на 360°: перед, бок, спина, бок — сканирование готово', () {
+  // Человек держит позу [seconds] секунд: кадры каждые 0,1 с.
+  ScanView? hold(GarmentScan scan, BodyPose pose, DateTime from, double seconds) {
+    ScanView? view;
+    for (int i = 0; i <= seconds * 10; i++) {
+      view = scan.addPose(pose, now: from.add(Duration(milliseconds: i * 100)));
+    }
+    return view;
+  }
+
+  test('поворот на 360°: перед, бок, спина, бок — каждая сторона держится секунду', () {
     final GarmentScan scan = GarmentScan(isBottom: false);
-    // Бок до переда не считается — человек должен начать лицом к камере.
     final DateTime t = DateTime(2026);
-    scan.addPose(person(width: 0.06), now: t);
+    // Бок до переда не считается — человек должен начать лицом к камере.
+    hold(scan, person(width: 0.06), t, 1.5);
     expect(scan.seen, isEmpty);
-    expect(scan.addPose(person(), now: t), ScanView.front);
-    expect(scan.addPose(person(width: 0.06), now: t.add(const Duration(seconds: 1))), ScanView.sideA);
-    expect(scan.addPose(person(face: false), now: t.add(const Duration(seconds: 3))), ScanView.back);
-    expect(scan.addPose(person(width: 0.06, face: false), now: t.add(const Duration(seconds: 5))),
+    expect(hold(scan, person(), t.add(const Duration(seconds: 2)), 1.2), ScanView.front);
+    expect(hold(scan, person(width: 0.06), t.add(const Duration(seconds: 4)), 1.2), ScanView.sideA);
+    expect(hold(scan, person(face: false), t.add(const Duration(seconds: 7)), 1.2), ScanView.back);
+    expect(hold(scan, person(width: 0.06, face: false), t.add(const Duration(seconds: 10)), 1.2),
         ScanView.sideB);
     expect(scan.progress, 1);
     expect(scan.isComplete, isFalse); // кадра спереди ещё нет
   });
 
+  test('быстрый поворот не засчитывается: стороны мелькают по одному кадру', () {
+    final GarmentScan scan = GarmentScan(isBottom: false);
+    final DateTime t = DateTime(2026);
+    hold(scan, person(), t, 1.2);
+    expect(scan.seen, {ScanView.front});
+    // Бок, спина, бок — по 0,3 с: человек не успел замереть.
+    hold(scan, person(width: 0.06), t.add(const Duration(seconds: 2)), 0.3);
+    hold(scan, person(face: false), t.add(const Duration(milliseconds: 2400)), 0.3);
+    hold(scan, person(width: 0.06, face: false), t.add(const Duration(milliseconds: 2800)), 0.3);
+    expect(scan.seen, {ScanView.front});
+    // Спина не засчитывается раньше бока — только по порядку.
+    expect(scan.next, ScanView.sideA);
+  });
+
   test('спиной камера «додумывает» лицо — после бока это всё равно спина', () {
     final GarmentScan scan = GarmentScan(isBottom: true);
     final DateTime t = DateTime(2026);
-    expect(scan.addPose(person(), now: t), ScanView.front);
-    expect(scan.addPose(person(width: 0.06), now: t.add(const Duration(seconds: 1))), ScanView.sideA);
+    hold(scan, person(), t, 1.2);
+    hold(scan, person(width: 0.06), t.add(const Duration(seconds: 2)), 1.2);
     // Затылок: модель уверена в «носе» на 0,85, плечи уже, чем спереди.
-    expect(scan.addPose(person(width: 0.14, nose: 0.85), now: t.add(const Duration(seconds: 3))),
+    expect(hold(scan, person(width: 0.14, nose: 0.85), t.add(const Duration(seconds: 5)), 1.2),
         ScanView.back);
-    expect(scan.addPose(person(width: 0.06, nose: 0.85), now: t.add(const Duration(seconds: 5))),
+    expect(hold(scan, person(width: 0.06, nose: 0.85), t.add(const Duration(seconds: 8)), 1.2),
         ScanView.sideB);
     expect(scan.progress, 1);
   });
@@ -56,22 +79,59 @@ void main() {
   test('спиной плечи меняются местами на экране — это спина, даже если «лицо» видно', () {
     final GarmentScan scan = GarmentScan(isBottom: false);
     final DateTime t = DateTime(2026);
-    expect(scan.addPose(person(), now: t), ScanView.front);
-    expect(scan.addPose(person(width: 0.06), now: t.add(const Duration(seconds: 1))), ScanView.sideA);
+    hold(scan, person(), t, 1.2);
+    hold(scan, person(width: 0.06), t.add(const Duration(seconds: 2)), 1.2);
     // Отрицательная ширина — левое плечо оказалось с другой стороны.
-    expect(scan.addPose(person(width: -0.18, nose: 0.99), now: t.add(const Duration(seconds: 3))),
+    expect(hold(scan, person(width: -0.18, nose: 0.99), t.add(const Duration(seconds: 5)), 1.2),
         ScanView.back);
+    expect(scan.seen, contains(ScanView.back));
   });
 
   test('кнопка «Снять спину»: широкий кадр в ближайшие секунды — спина', () {
     final GarmentScan scan = GarmentScan(isBottom: false);
     final DateTime t = DateTime(2026);
-    scan.addPose(person(), now: t);
-    scan.expectBack(now: t.add(const Duration(seconds: 1)));
-    expect(scan.addPose(person(nose: 0.99), now: t.add(const Duration(seconds: 2))), ScanView.back);
-    // Окно закончилось — снова обычное распознавание.
-    scan.expectBack(now: t.add(const Duration(seconds: 3)));
-    expect(scan.addPose(person(), now: t.add(const Duration(seconds: 9))), ScanView.front);
+    hold(scan, person(), t, 1.2);
+    scan.expectBack(now: t.add(const Duration(seconds: 2)));
+    hold(scan, person(nose: 0.99), t.add(const Duration(seconds: 2)), 1.0);
+    expect(scan.seen, containsAll([ScanView.sideA, ScanView.back]));
+  });
+
+  test('шорты: голые ноги ниже края вещи убираются, остаются только шорты', () {
+    const int w = 40, h = 80;
+    final Uint8List bgra = Uint8List(w * h * 4);
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        // До 70% высоты — синие шорты, ниже — ноги цвета кожи (BGRA).
+        bgra.setAll((y * w + x) * 4,
+            y < h * 0.7 ? const [160, 60, 30, 255] : const [140, 172, 224, 255]);
+      }
+    }
+    final GarmentScan scan = GarmentScan(isBottom: true)
+      ..skin = GarmentScan.ycc(224, 172, 140);
+    final ScanShot shot = scan.cut(
+      ScanFrame(
+        planes: [bgra],
+        bytesPerRow: const [w * 4],
+        bytesPerPixel: const [4],
+        width: w,
+        height: h,
+        rotation: 0,
+        mirror: false,
+        bgra: true,
+        mask: List<double>.filled(64, 1),
+        maskWidth: 8,
+        maskHeight: 8,
+      ),
+      person(width: 0.4),
+      outWidth: 60,
+    )!;
+    int alphaAtFraction(double f) {
+      final int y = (shot.height * f).round().clamp(0, shot.height - 1);
+      return shot.rgba[(y * shot.width + shot.width ~/ 2) * 4 + 3];
+    }
+    // Верх снимка (шорты) — непрозрачный, низ (ноги) — прозрачный.
+    expect(alphaAtFraction(0.2), 255);
+    expect(alphaAtFraction(0.95), 0);
   });
 
   test('вещь вырезается из кадра по маске человека, без зеркала', () {

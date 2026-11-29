@@ -185,6 +185,7 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
   bool _starting = true;
   bool _finished = false;
   DateTime _lastShot = DateTime(2000);
+  DateTime _lastSkin = DateTime(2000);
 
   /// Отсчёт перед снимком спины: продавец нажал кнопку и поворачивается.
   int? _backCountdown;
@@ -237,6 +238,12 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
     final ScanView? view = _scan.addPose(pose);
     // Вырезание — не чаще раза в 0,4 с и только если кадр лучше прежнего.
     final DateTime now = DateTime.now();
+    // Цвет кожи — с лица, пока человек стоит лицом к камере: по нему
+    // из снимка убираются ноги и руки.
+    if (view == ScanView.front && now.difference(_lastSkin) > const Duration(seconds: 1)) {
+      _lastSkin = now;
+      _scan.sampleSkin(frame, pose);
+    }
     if (view != null &&
         _scan.wantsShot(view, pose) &&
         now.difference(_lastShot) > const Duration(milliseconds: 400)) {
@@ -322,7 +329,10 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
                                 ? 'Запускаю камеру…'
                                 : _view == null
                                     ? 'Отойдите на 2–3 шага: в кадре должны быть плечи и бёдра'
-                                    : 'Медленно поворачивайтесь. Сейчас: ${_view!.label.toLowerCase()}'),
+                                    : _scan.next == null
+                                        ? 'Готово!'
+                                        : 'Медленно повернитесь: ${_scan.next!.label.toLowerCase()} — '
+                                            'и замрите на секунду'),
                         textAlign: TextAlign.center,
                         style: AppTextStyles.body.copyWith(color: AppColors.white),
                       ),
