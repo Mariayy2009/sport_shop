@@ -369,6 +369,8 @@ class GarmentScan {
   /// от пояса до щиколоток), фон и всё, что не человек, — прозрачное.
   /// Снимок не зеркальный: надписи читаются, как в жизни.
   ScanShot? cut(ScanFrame frame, BodyPose pose, {int outWidth = 320}) {
+    // Без маски силуэта в снимок попали бы стена и пол — такой кадр не берём.
+    if (frame.mask == null || frame.maskWidth == 0) return null;
     final bool sideways = frame.rotation == 90 || frame.rotation == 270;
     final int uw = sideways ? frame.height : frame.width;
     final int uh = sideways ? frame.width : frame.height;

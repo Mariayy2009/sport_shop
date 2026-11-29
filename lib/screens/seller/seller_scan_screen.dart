@@ -24,6 +24,7 @@ import '../../services/try_on/garment_scan.dart';
 import '../../services/try_on/live_try_on_service.dart';
 import '../../state/auth_state.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/body_frame_painter.dart';
 import '../../widgets/app_scaffold.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/empty_state.dart';
@@ -99,25 +100,6 @@ class _SellerScanScreenState extends State<SellerScanScreen> {
                     'Покупатели увидят в живой примерке вещь, снятую на человеке: '
                     'с настоящими складками, принтом и видом со спины.',
                     style: AppTextStyles.bodySecondary,
-                  ),
-                  const SizedBox(height: AppSizes.s),
-                  AppCard(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.lightbulb_outline),
-                        const SizedBox(width: AppSizes.s),
-                        Expanded(
-                          child: Text(
-                            'Для качественной примерки надевайте вещь на майку и '
-                            'облегающие шорты — без объёмной одежды под ней. Верх — '
-                            'поверх майки, шорты и штаны — на голые ноги или тонкие '
-                            'шорты. Встаньте на однотонном фоне при хорошем свете.',
-                            style: AppTextStyles.body,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                   const SizedBox(height: AppSizes.l),
                   if (items.isEmpty)
@@ -313,6 +295,11 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
                 height: preview.height,
                 child: CameraPreview(camera),
               ),
+            ),
+          // Пока человек не в кадре целиком — контур, куда встать.
+          if (_view == null && camera != null)
+            const Positioned.fill(
+              child: IgnorePointer(child: CustomPaint(painter: BodyFramePainter())),
             ),
           SafeArea(
             child: Column(

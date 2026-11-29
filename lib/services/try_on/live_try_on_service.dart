@@ -199,7 +199,9 @@ class LiveTryOnService {
       final DateTime now = DateTime.now();
       if (withShading &&
           !_shadingBusy &&
-          now.difference(_lastShading) >= const Duration(milliseconds: 160)) {
+          // У сканера продавца маска силуэта нужна для каждого снимка.
+          (onScanFrame != null ||
+              now.difference(_lastShading) >= const Duration(milliseconds: 160))) {
         _lastShading = now;
         _shadingBusy = true;
         unawaited(

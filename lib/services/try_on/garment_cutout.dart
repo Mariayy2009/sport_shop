@@ -70,6 +70,20 @@ class GarmentCutout {
       final ui.Codec codec = await ui.instantiateImageCodec(png);
       final ui.Image image = (await codec.getNextFrame()).image;
       final double w = image.width.toDouble(), h = image.height.toDouble();
+      // Старый скан без вырезанного фона (сплошной прямоугольник со
+      // стеной и полом) — не используем, примерка возьмёт фото товара.
+      final ByteData? pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (pixels != null) {
+        int opaque = 0, total = 0;
+        for (int i = 3; i < pixels.lengthInBytes; i += 4 * 7) {
+          total++;
+          if (pixels.getUint8(i) > 200) opaque++;
+        }
+        if (total > 0 && opaque / total > 0.85) {
+          image.dispose();
+          return null;
+        }
+      }
       return GarmentCutout._(
         image: image,
         width: image.width,
@@ -83,8 +97,8 @@ class GarmentCutout {
         sleeveBottom: anchors.hipY,
         hipRow: anchors.hipY,
         hipSpan: anchors.hipSpan,
-        // Скан низа: развилка чуть ниже суставов бёдер.
-        crotchRow: anchors.hipY + (h - anchors.hipY) * 0.12,
+        // Скан снят на человеке: штанины уже по ногам, не делим.
+        crotchRow: h,
       );
     } on Exception {
       return null;

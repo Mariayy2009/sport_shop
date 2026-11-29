@@ -33,6 +33,7 @@ import '../../services/try_on/kimono_outfit.dart';
 import '../../services/try_on/live_try_on_service.dart';
 import '../../services/try_on/photo_try_on_service.dart';
 import '../../state/profile_state.dart';
+import '../../widgets/body_frame_painter.dart';
 import '../../widgets/dark_pill.dart';
 import '../../widgets/garment_3d_painter.dart';
 import '../../widgets/fitted_garment_painter.dart';
@@ -128,7 +129,7 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
   @override
   void initState() {
     super.initState();
-    _tipTimer = Timer(const Duration(seconds: 7), () {
+    _tipTimer = Timer(const Duration(seconds: 10), () {
       if (mounted) setState(() => _showTip = false);
     });
     WidgetsBinding.instance.addObserver(this);
@@ -318,6 +319,44 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
             height: 110,
             child: ColoredBox(color: Color(0x66000000)),
           ),
+          // Контур фигуры: куда встать, чтобы камера видела плечи и ноги.
+          if (_live && _needsFraming)
+            const Positioned.fill(
+              child: IgnorePointer(child: CustomPaint(painter: BodyFramePainter())),
+            ),
+          // Совет — как уведомление сверху, его можно закрыть.
+          if (_showTip)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 64,
+              left: AppSizes.screenPadding,
+              right: AppSizes.screenPadding,
+              child: Material(
+                color: AppColors.white,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(AppSizes.radiusM),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSizes.m, AppSizes.s, AppSizes.xs, AppSizes.s),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.lightbulb_outline, color: Color(0xFFF2A900)),
+                      const SizedBox(width: AppSizes.s),
+                      Expanded(
+                        child: Text(
+                          'Совет: примеряйте в майке и облегающих шортах — как в '
+                          'примерочной, вещь сядет точнее',
+                          style: AppTextStyles.body,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Закрыть',
+                        onPressed: () => setState(() => _showTip = false),
+                        icon: const Icon(Icons.close, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           if (_photoCountdown != null)
             Center(
               child: Text(
@@ -503,6 +542,15 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
     }
   }
 
+  /// Человек не помещается в кадр — показываем контур, куда встать.
+  bool get _needsFraming {
+    final BodyPose? pose = _pose;
+    if (pose == null || !pose.hasTorso) return true;
+    final GarmentShape? shape = _product == null ? null : TryOnSupport.of(_product!).shape;
+    final bool lower = shape == GarmentShape.shorts || shape == GarmentShape.pants;
+    return lower && pose[BodyJoint.leftKnee] == null && pose[BodyJoint.rightKnee] == null;
+  }
+
   /// Первые секунды примерки — совет про одежду.
   bool _showTip = true;
   Timer? _tipTimer;
@@ -516,22 +564,15 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
           'с камерой работает на телефоне';
     }
     final BodyPose? pose = _pose;
-    if (pose == null) {
-      return 'Встаньте перед камерой. Совет: примеряйте в майке и шортах — '
-          'как в примерочной, вещь сядет точнее';
-    }
-    if (_showTip) {
-      return 'Совет: в майке и облегающих шортах вещь сядет точнее — '
-          'своя объёмная одежда мешает примерке';
-    }
+    if (pose == null) return 'Встаньте так, чтобы поместиться в контур';
     final GarmentShape? shape =
         _product == null ? null : TryOnSupport.of(_product!).shape;
     final bool lower = shape == GarmentShape.shorts || shape == GarmentShape.pants;
     if (!pose.hasTorso) {
-      return 'Отойдите подальше: в кадре должны быть плечи и бёдра';
+      return 'Отойдите подальше и встаньте в контур: в кадре должны быть плечи и бёдра';
     }
     if (lower && pose[BodyJoint.leftKnee] == null && pose[BodyJoint.rightKnee] == null) {
-      return 'Для шорт и штанов в кадре должны быть ноги';
+      return 'Для шорт и штанов встаньте в контур целиком — с ногами';
     }
     return null;
   }
