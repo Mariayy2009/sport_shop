@@ -36,6 +36,7 @@ import '../../services/assistant/claude_assistant_engine.dart';
 import '../../services/assistant/configurable_assistant_engine.dart';
 import '../../services/assistant/local_assistant_engine.dart';
 import '../../services/auth_service.dart';
+import '../../services/demo_data_service.dart';
 import '../../services/kit_service.dart';
 import '../../services/media_storage.dart';
 import '../../services/try_on/photo_try_on_service.dart';
@@ -62,6 +63,7 @@ class AppDependencies {
     required this.preferencesRepository,
     required this.moderationRepository,
     required this.afterSaleRepository,
+    required this.demoDataService,
     required this.notificationRepository,
     required this.gameRepository,
     this.photoTextScanner = const NoPhotoTextScanner(),
@@ -110,22 +112,38 @@ class AppDependencies {
       claudeConfig: aiConfig,
     );
 
+    final OrderRepository orderRepository =
+        LocalOrderRepository(OrderLocalDataSource(database));
+    final FavoritesRepository favoritesRepository =
+        LocalFavoritesRepository(FavoritesLocalDataSource(database));
+    final FeedbackRepository feedbackRepository = LocalFeedbackRepository(database);
+    final AfterSaleRepository afterSaleRepository = LocalAfterSaleRepository(database);
+    final ModerationRepository moderationRepository = LocalModerationRepository(database);
+
     return AppDependencies._(
       userRepository: userRepository,
       productRepository: productRepository,
       shopServerStorage:
           shopServerStorage ?? SharedPreferencesShopServerStorage(),
-      orderRepository: LocalOrderRepository(OrderLocalDataSource(database)),
+      orderRepository: orderRepository,
       cartRepository: LocalCartRepository(CartLocalDataSource(database)),
       recommendationRepository: recommendationRepository,
-      favoritesRepository:
-          LocalFavoritesRepository(FavoritesLocalDataSource(database)),
-      feedbackRepository: LocalFeedbackRepository(database),
+      favoritesRepository: favoritesRepository,
+      feedbackRepository: feedbackRepository,
       exhibitRepository: LocalExhibitRepository(database),
       tryOnRepository: tryOnRepository ?? LocalTryOnRepository(),
       preferencesRepository: preferences,
-      moderationRepository: LocalModerationRepository(database),
-      afterSaleRepository: LocalAfterSaleRepository(database),
+      moderationRepository: moderationRepository,
+      afterSaleRepository: afterSaleRepository,
+      demoDataService: DemoDataService(
+        database: database,
+        products: productRepository,
+        orders: orderRepository,
+        feedback: feedbackRepository,
+        afterSale: afterSaleRepository,
+        moderation: moderationRepository,
+        favorites: favoritesRepository,
+      ),
       notificationRepository: LocalNotificationRepository(database),
       gameRepository: LocalGameRepository(database),
       photoTextScanner: MlKitPhotoTextScanner.isSupported
@@ -169,6 +187,9 @@ class AppDependencies {
 
   /// Возвраты, обмены и жалобы покупателей.
   final AfterSaleRepository afterSaleRepository;
+
+  /// «Демо-режим» администратора для защиты проекта.
+  final DemoDataService demoDataService;
   final NotificationRepository notificationRepository;
   final GameRepository gameRepository;
 

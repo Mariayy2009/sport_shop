@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../services/demo_data_service.dart';
 import '../../services/media_storage.dart';
+import '../../state/product_state.dart';
 import '../../state/data_source_state.dart';
 import '../../widgets/photo_action_sheet.dart';
 import '../../widgets/shop_server_sheet.dart';
@@ -28,6 +32,34 @@ class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, required this.onOpenAi});
 
   final VoidCallback onOpenAi;
+
+  /// Демо-режим: одна кнопка наполняет приложение данными для показа.
+  Future<void> _fillDemo(BuildContext context) async {
+    final DemoDataService demo = context.read<DemoDataService>();
+    if (await demo.isFilled()) {
+      if (context.mounted) {
+        AppMessages.showInfo(context, 'Демо-данные уже добавлены');
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final bool ok = await AppMessages.showConfirmDialog(
+      context,
+      title: 'Демо-режим',
+      message: 'Добавить демонстрационные данные: заказы, отзывы, возврат, '
+          'жалобы, подозрительный товар в очереди и апелляцию магазина?',
+      confirmText: 'Добавить',
+    );
+    if (!ok || !context.mounted) return;
+    final List<String> added = await demo.fill();
+    if (!context.mounted) return;
+    unawaited(context.read<ProductState>().loadProducts());
+    AppMessages.showInfoDialog(
+      context,
+      title: 'Демо-данные добавлены',
+      message: [for (final String line in added) '• $line'].join('\n'),
+    );
+  }
 
   Future<void> _logout(BuildContext context) async {
     final bool confirmed = await AppMessages.showConfirmDialog(
@@ -269,6 +301,12 @@ class ProfileScreen extends StatelessWidget {
               icon: Icons.admin_panel_settings_outlined,
               title: 'Панель администратора',
               onTap: () => Navigator.of(context).pushNamed(AppRoutes.admin),
+            ),
+          if (authState.isAdmin)
+            _MenuItem(
+              icon: Icons.slideshow_outlined,
+              title: 'Демо-режим для защиты',
+              onTap: () => _fillDemo(context),
             ),
           _MenuItem(
             icon: Icons.logout,

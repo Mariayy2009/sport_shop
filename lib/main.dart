@@ -14,6 +14,7 @@ import 'data/repositories/after_sale_repository.dart';
 import 'data/repositories/exhibit_repository.dart';
 import 'data/repositories/feedback_repository.dart';
 import 'data/repositories/game_repository.dart';
+import 'services/demo_data_service.dart';
 import 'services/moderation/photo_text_scanner.dart';
 import 'data/repositories/moderation_repository.dart';
 import 'data/repositories/order_repository.dart';
@@ -105,6 +106,7 @@ class SportShopApp extends StatelessWidget {
         Provider<AfterSaleRepository>.value(
           value: dependencies.afterSaleRepository,
         ),
+        Provider<DemoDataService>.value(value: dependencies.demoDataService),
         // Состояния экранов
         ChangeNotifierProvider<AuthState>.value(value: states.auth),
         ChangeNotifierProvider<ProductState>.value(value: states.products),
