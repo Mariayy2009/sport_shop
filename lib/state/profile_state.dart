@@ -62,6 +62,18 @@ class ProfileState extends ChangeNotifier {
     }
   }
 
+  /// Только имя и телефон — у администратора нет параметров для подбора.
+  Future<User> savePersonal(User user) async {
+    _isSaving = true;
+    notifyListeners();
+    try {
+      return await _repository.update(user);
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
   /// Сохранение параметров из опроса AI-подбора.
   Future<void> saveSizes(UserSizes sizes) async {
     await _repository.saveSizes(sizes);

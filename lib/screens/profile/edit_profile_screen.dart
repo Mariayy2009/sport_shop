@@ -95,6 +95,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
+  /// Администратору рост, размеры и вид спорта не нужны — только
+  /// личные данные.
+  bool get _personalOnly => context.read<AuthState>().isAdmin;
+
+  Future<void> _savePersonal() async {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final AuthState authState = context.read<AuthState>();
+    final User user = authState.currentUser!;
+    final User updated = await context.read<ProfileState>().savePersonal(user.copyWith(
+          firstName: _firstName.text.trim(),
+          lastName: _lastName.text.trim(),
+          phone: _phone.text.trim(),
+        ));
+    authState.updateCurrentUser(updated);
+    if (!mounted) return;
+    AppMessages.showSuccess(context, 'Профиль сохранён');
+    Navigator.of(context).pop();
+  }
+
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
     setState(() {
@@ -182,7 +202,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         bottomAction: CustomButton(
           text: 'Сохранить',
           isLoading: isSaving,
-          onPressed: _save,
+          onPressed: _personalOnly ? _savePersonal : _save,
         ),
         body: Form(
           key: _formKey,
@@ -226,6 +246,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 controller: _email,
                 enabled: false,
               ),
+              // Спорт и параметры — для подбора покупателю; у
+              // администратора их нет.
+              if (!_personalOnly) ...[
               const SizedBox(height: AppSizes.xl),
               const Text('Спорт', style: AppTextStyles.sectionTitle),
               const SizedBox(height: AppSizes.s),
@@ -316,6 +339,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   child: Text('Выберите размер одежды',
                       style: AppTextStyles.fieldError),
                 ),
+              ],
               const SizedBox(height: AppSizes.xl),
             ],
           ),

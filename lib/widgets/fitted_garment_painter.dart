@@ -95,24 +95,29 @@ class FittedGarmentPainter {
         ..blendMode = BlendMode.hardLight,
     );
     canvas.restore();
-    // По фигуре: вещь обрезается по силуэту человека. Силуэт для этого
-    // чуть растянут от центра корпуса — у свободных размеров вещь
-    // отходит от тела, у маленьких сидит в обтяжку.
-    final double loose = math.max(sizeScale, 1) + 0.08;
-    final Offset center = bottom ? body.hipMid : (body.shoulderMid + body.hipMid) / 2;
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.scale(loose, 1 + (loose - 1) * 0.5);
-    canvas.translate(-center.dx, -center.dy);
-    canvas.drawImageRect(
-      shading,
-      source,
-      frame,
-      Paint()
-        ..filterQuality = FilterQuality.medium
-        ..blendMode = BlendMode.dstIn,
-    );
-    canvas.restore();
+    // Шорты и штаны по силуэту не обрезаем: широкая вещь должна
+    // оставаться широкой, как на фото, а силуэт ног камера видит
+    // неуверенно — низ вещи становился полупрозрачным.
+    if (!bottom) {
+      // По фигуре: вещь обрезается по силуэту человека. Силуэт для этого
+      // чуть растянут от центра корпуса — у свободных размеров вещь
+      // отходит от тела, у маленьких сидит в обтяжку.
+      final double loose = math.max(sizeScale, 1) + 0.08;
+      final Offset center = bottom ? body.hipMid : (body.shoulderMid + body.hipMid) / 2;
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.scale(loose, 1 + (loose - 1) * 0.5);
+      canvas.translate(-center.dx, -center.dy);
+      canvas.drawImageRect(
+        shading,
+        source,
+        frame,
+        Paint()
+          ..filterQuality = FilterQuality.medium
+          ..blendMode = BlendMode.dstIn,
+      );
+      canvas.restore();
+    }
     canvas.restore();
     return true;
   }

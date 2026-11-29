@@ -167,7 +167,7 @@ class ProfileScreen extends StatelessWidget {
               badge: legalComplete ? 0 : 1,
               onTap: () => Navigator.of(context).pushNamed(AppRoutes.sellerVerification),
             ),
-          ] else ...[
+          ] else if (!authState.isAdmin) ...[
             if (profileState.isLoading && sizes == null)
               const Center(child: CircularProgressIndicator())
             else if (sizes == null || !sizes.isComplete)
@@ -184,22 +184,25 @@ class ProfileScreen extends StatelessWidget {
             badge: context.watch<NotificationState>().unread,
             onTap: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
           ),
-          if (!seller)
+          if (!seller && !authState.isAdmin)
             _MenuItem(
               icon: Icons.tune,
               title: 'Анкета для подбора',
               onTap: () => Navigator.of(context).pushNamed(AppRoutes.preferences),
             ),
-          _MenuItem(
-            icon: Icons.receipt_long_outlined,
-            title: 'История заказов',
-            onTap: () => Navigator.of(context).pushNamed(AppRoutes.orderHistory),
-          ),
-          _MenuItem(
-            icon: Icons.favorite_border,
-            title: 'Избранное',
-            onTap: () => Navigator.of(context).pushNamed(AppRoutes.favorites),
-          ),
+          // Администратор не покупает — покупательские разделы ему не нужны.
+          if (!authState.isAdmin) ...[
+            _MenuItem(
+              icon: Icons.receipt_long_outlined,
+              title: 'История заказов',
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.orderHistory),
+            ),
+            _MenuItem(
+              icon: Icons.favorite_border,
+              title: 'Избранное',
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.favorites),
+            ),
+          ],
           // Покупательские разделы продавцу и администратору не нужны.
           if (!(authState.currentUser?.isSeller ?? false) && !authState.isAdmin) ...[
             _MenuItem(
@@ -219,11 +222,12 @@ class ProfileScreen extends StatelessWidget {
             title: 'Зал славы',
             onTap: () => Navigator.of(context).pushNamed(AppRoutes.hallOfFame),
           ),
-          _MenuItem(
-            icon: Icons.checkroom,
-            title: 'Примерочная',
-            onTap: () => Navigator.of(context).pushNamed(AppRoutes.tryOn),
-          ),
+          if (!authState.isAdmin)
+            _MenuItem(
+              icon: Icons.checkroom,
+              title: 'Примерочная',
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.tryOn),
+            ),
           _MenuItem(
             icon: Icons.edit_outlined,
             title: 'Редактировать профиль',

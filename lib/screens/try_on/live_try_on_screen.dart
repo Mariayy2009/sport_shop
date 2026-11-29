@@ -318,6 +318,17 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
             height: 110,
             child: ColoredBox(color: Color(0x66000000)),
           ),
+          if (_photoCountdown != null)
+            Center(
+              child: Text(
+                '$_photoCountdown',
+                style: AppTextStyles.sectionTitle.copyWith(
+                  color: AppColors.white,
+                  fontSize: 120,
+                  shadows: const [Shadow(blurRadius: 12, color: Color(0x99000000))],
+                ),
+              ),
+            ),
           SafeArea(
             child: Column(
               children: [
@@ -401,6 +412,9 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
 
   bool _takingPhoto = false;
 
+  /// Отсчёт до фото примерки (3, 2, 1); null — отсчёта нет.
+  int? _photoCountdown;
+
   /// Фото примерки: кадр камеры и надетая вещь — без кнопок, размеров
   /// и ленты товаров, чтобы ничего не отвлекало и фото было красивым.
   Future<void> _takePhoto() async {
@@ -410,6 +424,16 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
     }
     setState(() => _takingPhoto = true);
     try {
+      // Отсчёт 3-2-1: человек успевает отойти от телефона и встать.
+      for (int i = 3; i > 0; i--) {
+        if (!mounted) return;
+        setState(() => _photoCountdown = i);
+        HapticFeedback.selectionClick();
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (!mounted) return;
+      setState(() => _photoCountdown = null);
+      HapticFeedback.mediumImpact();
       final ScanFrame frame = await _service.captureFrame();
       final (Uint8List rgba, int w, int h) = await TryOnPhoto.frameToRgba(frame);
       final Completer<ui.Image> done = Completer<ui.Image>();
@@ -470,7 +494,12 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
       debugPrint('Фото примерки: $error');
       if (mounted) AppMessages.showError(context, 'Не удалось сделать фото — попробуйте ещё раз');
     } finally {
-      if (mounted) setState(() => _takingPhoto = false);
+      if (mounted) {
+        setState(() {
+          _takingPhoto = false;
+          _photoCountdown = null;
+        });
+      }
     }
   }
 
