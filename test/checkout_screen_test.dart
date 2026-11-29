@@ -51,7 +51,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Промокод'), findsOneWidget);
+    // Город доставки выбран: Астана, курьер завтра.
+    expect(find.text('г. Астана'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Применить промокод'),
       300,
@@ -60,6 +61,7 @@ void main() {
           .first,
     );
     expect(find.text('Применить промокод'), findsOneWidget);
+    expect(find.text('Промокод'), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(find.byType(TextFormField), findsWidgets);
     // Главный экран под оформлением дочитывает базу — даём ему закончить.

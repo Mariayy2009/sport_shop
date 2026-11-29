@@ -272,6 +272,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     const Text('Доставка', style: AppTextStyles.sectionTitle),
                     const SizedBox(height: AppSizes.s),
                     SummaryRow(label: 'Способ', value: order.deliveryMethod.label),
+                    if (order.city != null)
+                      SummaryRow(label: 'Город', value: order.city!),
                     if (order.deliveryAddress != null)
                       Text(order.deliveryAddress!, style: AppTextStyles.body),
                     SummaryRow(label: 'Получатель', value: order.customerName ?? '—'),

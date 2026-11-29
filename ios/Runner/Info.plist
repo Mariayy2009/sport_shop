@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Местоположение нужно, чтобы выбрать ваш город и ближайший пункт самовывоза.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Камера нужна, чтобы сделать фото профиля и фото для примерки одежды.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

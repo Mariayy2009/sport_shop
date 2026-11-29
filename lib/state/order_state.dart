@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/constants/kz_delivery.dart';
 import '../core/errors/app_exception.dart';
 import '../data/repositories/order_repository.dart';
 import '../models/cart_item.dart';
@@ -26,10 +27,12 @@ class OrderState extends ChangeNotifier {
   bool get isPlacing => _isPlacing;
   String? get error => _error;
 
-  static double deliveryPrice(DeliveryMethod method) =>
+  /// Стоимость доставки: по Астане — как раньше, в другие города —
+  /// по расстоянию от склада ([KzCity.courierPrice]).
+  static double deliveryPrice(DeliveryMethod method, [KzCity? city]) =>
       method == DeliveryMethod.courier
-          ? AppConstants.courierDeliveryPrice
-          : AppConstants.pickupDeliveryPrice;
+          ? city?.courierPrice ?? AppConstants.courierDeliveryPrice
+          : city?.pickupPrice ?? AppConstants.pickupDeliveryPrice;
 
   Future<void> setUser(int? userId) async {
     if (userId == _userId) return;
@@ -75,6 +78,8 @@ class OrderState extends ChangeNotifier {
     required DeliveryMethod deliveryMethod,
     String? address,
     Coupon? coupon,
+    KzCity? city,
+    PickupPoint? pickupPoint,
   }) async {
     if (items.isEmpty) throw const AppException('Корзина пуста');
 
@@ -86,13 +91,17 @@ class OrderState extends ChangeNotifier {
       final Order order = Order(
         userId: userId,
         status: OrderStatus.newOrder,
-        totalPrice: itemsTotal - discount + deliveryPrice(deliveryMethod),
+        totalPrice: itemsTotal - discount + deliveryPrice(deliveryMethod, city),
+        city: city?.name,
         discount: discount,
         createdAt: DateTime.now(),
         customerName: customerName.trim(),
         phone: phone.trim(),
-        deliveryAddress:
-            deliveryMethod == DeliveryMethod.courier ? address?.trim() : null,
+        deliveryAddress: deliveryMethod == DeliveryMethod.courier
+            ? address?.trim()
+            : pickupPoint == null
+                ? null
+                : 'Пункт выдачи: ${pickupPoint.address}, ${pickupPoint.hours}',
         deliveryMethod: deliveryMethod,
         items: [
           for (final CartItem item in items)

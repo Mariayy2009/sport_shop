@@ -20,7 +20,11 @@ class Order {
     this.items = const [],
     this.trackingNote,
     this.discount = 0,
+    this.city,
   });
+
+  /// Город доставки или самовывоза.
+  final String? city;
 
   final int? id;
   final int userId;
@@ -60,6 +64,7 @@ class Order {
       deliveryMethod: DeliveryMethod.fromValue(map['delivery_method'] as String?),
       trackingNote: map['tracking_note'] as String?,
       discount: (map['discount'] as num?)?.toDouble() ?? 0,
+      city: map['city'] as String?,
       items: items,
     );
   }
@@ -77,6 +82,7 @@ class Order {
       'delivery_address': deliveryAddress,
       'delivery_method': deliveryMethod.value,
       'discount': discount,
+      'city': city,
     };
   }
 
@@ -113,6 +119,7 @@ class Order {
       items: items ?? this.items,
       trackingNote: trackingNote,
       discount: discount,
+      city: city,
     );
   }
 }
