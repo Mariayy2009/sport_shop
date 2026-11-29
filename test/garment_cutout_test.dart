@@ -54,6 +54,20 @@ void main() {
     expect(mask.rgba[(22 * 100 + 50) * 4 + 3], 255);
   });
 
+  test('штаны: развилка штанин находится по просвету между ногами', () {
+    final Uint8List rgba = photo();
+    // Белая полоса посередине снизу — просвет между штанинами.
+    for (int y = 50; y < 80; y++) {
+      for (int x = 48; x < 52; x++) {
+        rgba.setAll((y * 100 + x) * 4, const [250, 250, 250, 255]);
+      }
+    }
+    final CutoutMask mask = GarmentCutout.cut(rgba, 100, 100, isBottom: true)!;
+    expect(mask.crotchRow, closeTo(50, 1));
+    // У верха развилки нет.
+    expect(GarmentCutout.cut(photo(), 100, 100, isBottom: false)!.crotchRow, 80);
+  });
+
   test('вещь на весь кадр — вырезать нельзя', () {
     final Uint8List full = Uint8List(100 * 100 * 4)..fillRange(0, 40000, 120);
     expect(GarmentCutout.cut(full, 100, 100, isBottom: false), isNull);

@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_sizes.dart';
@@ -19,6 +21,8 @@ import '../../data/repositories/try_on_scan_repository.dart';
 import '../../models/product.dart';
 import '../../models/try_on.dart';
 import '../../services/try_on/body_pose.dart';
+import '../../core/utils/app_messages.dart';
+import '../../services/try_on/try_on_photo.dart';
 import '../../services/size_advisor.dart';
 import '../../services/try_on/body_shading.dart';
 import '../../services/try_on/garment_cutout.dart';
@@ -124,6 +128,9 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
   @override
   void initState() {
     super.initState();
+    _tipTimer = Timer(const Duration(seconds: 7), () {
+      if (mounted) setState(() => _showTip = false);
+    });
     WidgetsBinding.instance.addObserver(this);
     _init();
   }
@@ -283,6 +290,7 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
 
   @override
   void dispose() {
+    _tipTimer?.cancel();
     _poseNotifier.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
@@ -323,6 +331,7 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
                     if (mounted) setState(() {});
                   },
                   onToggleJoints: () => setState(() => _showJoints = !_showJoints),
+                  onPhoto: _takingPhoto ? null : _takePhoto,
                 ),
                 const Spacer(),
                 if (_statusText != null)
@@ -390,6 +399,85 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
     );
   }
 
+  bool _takingPhoto = false;
+
+  /// Фото примерки: кадр камеры и надетая вещь — без кнопок, размеров
+  /// и ленты товаров, чтобы ничего не отвлекало и фото было красивым.
+  Future<void> _takePhoto() async {
+    if (!_live) {
+      AppMessages.showInfo(context, 'Фото примерки делается с камеры телефона');
+      return;
+    }
+    setState(() => _takingPhoto = true);
+    try {
+      final ScanFrame frame = await _service.captureFrame();
+      final (Uint8List rgba, int w, int h) = await TryOnPhoto.frameToRgba(frame);
+      final Completer<ui.Image> done = Completer<ui.Image>();
+      ui.decodeImageFromPixels(rgba, w, h, ui.PixelFormat.rgba8888, done.complete);
+      final ui.Image camera = await done.future;
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      final Canvas canvas = Canvas(recorder);
+      final Size size = Size(w.toDouble(), h.toDouble());
+      canvas.drawImage(camera, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
+      _painter(pose: _poseNotifier.value, joints: false).paint(canvas, size);
+      final ui.Image photo = await recorder.endRecording().toImage(w, h);
+      final ByteData? png = await photo.toByteData(format: ui.ImageByteFormat.png);
+      camera.dispose();
+      photo.dispose();
+      if (png == null || !mounted) return;
+      final Directory dir = await getTemporaryDirectory();
+      final File file = File('${dir.path}/primerka_${DateTime.now().millisecondsSinceEpoch}.png');
+      await file.writeAsBytes(png.buffer.asUint8List());
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          insetPadding: const EdgeInsets.all(AppSizes.l),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSizes.m),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppSizes.radiusM),
+                    child: Image.file(file),
+                  ),
+                ),
+                const SizedBox(height: AppSizes.m),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.black),
+                    onPressed: () => SharePlus.instance.share(ShareParams(
+                      files: [XFile(file.path)],
+                      text: 'Как мне${_product == null ? '' : ' «${_product!.name}»'}?',
+                    )),
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Отправить'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Закрыть'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('Фото примерки: $error');
+      if (mounted) AppMessages.showError(context, 'Не удалось сделать фото — попробуйте ещё раз');
+    } finally {
+      if (mounted) setState(() => _takingPhoto = false);
+    }
+  }
+
+  /// Первые секунды примерки — совет про одежду.
+  bool _showTip = true;
+  Timer? _tipTimer;
+
   /// Подсказка над лентой товаров: что сейчас происходит.
   String? get _statusText {
     if (_error != null) return _error;
@@ -399,7 +487,14 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
           'с камерой работает на телефоне';
     }
     final BodyPose? pose = _pose;
-    if (pose == null) return 'Встаньте перед камерой';
+    if (pose == null) {
+      return 'Встаньте перед камерой. Совет: примеряйте в майке и шортах — '
+          'как в примерочной, вещь сядет точнее';
+    }
+    if (_showTip) {
+      return 'Совет: в майке и облегающих шортах вещь сядет точнее — '
+          'своя объёмная одежда мешает примерке';
+    }
     final GarmentShape? shape =
         _product == null ? null : TryOnSupport.of(_product!).shape;
     final bool lower = shape == GarmentShape.shorts || shape == GarmentShape.pants;
@@ -421,6 +516,28 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
         _usePhoto && _cutout != null && !_scanned && kimono.photoHasPants;
     return photoBelt ? null : kimono.belt;
   }
+
+  /// Слой одежды: на экране — по живой позе, на фото — по позе кадра.
+  _StagePainter _painter({
+    BodyPose? pose,
+    ValueListenable<BodyPose?>? listenable,
+    required bool joints,
+  }) =>
+      _StagePainter(
+        mesh: _mesh,
+        pose: pose,
+        poseListenable: listenable,
+        color: _color,
+        showJoints: joints,
+        shading: _shading,
+        skin: _skin,
+        cutout: _usePhoto ? _cutout : null,
+        backCutout: _usePhoto ? _backCutout : null,
+        shape: _product == null ? null : TryOnSupport.of(_product!).shape,
+        sizeScale: _sizeScale,
+        pantsMesh: _pantsMesh,
+        belt: _beltColor,
+      );
 
   Widget _buildStage() {
     final GarmentMesh? mesh = _mesh;
@@ -470,21 +587,7 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen>
           children: [
             CameraPreview(camera),
             CustomPaint(
-              painter: _StagePainter(
-                mesh: mesh,
-                pose: null,
-                poseListenable: _poseNotifier,
-                color: _color,
-                showJoints: _showJoints,
-                shading: _shading,
-                skin: _skin,
-                cutout: _usePhoto ? _cutout : null,
-                backCutout: _usePhoto ? _backCutout : null,
-                shape: _product == null ? null : TryOnSupport.of(_product!).shape,
-                sizeScale: _sizeScale,
-                pantsMesh: _pantsMesh,
-                belt: _beltColor,
-              ),
+              painter: _painter(listenable: _poseNotifier, joints: _showJoints),
             ),
           ],
         ),
@@ -670,8 +773,11 @@ class _TopBar extends StatelessWidget {
     required this.onClose,
     required this.onSwitch,
     required this.onToggleJoints,
+    this.onPhoto,
   });
 
+  /// Фото примерки — чтобы отправить маме или подруге за советом.
+  final VoidCallback? onPhoto;
   final String title;
   final bool canSwitch;
   final bool showJoints;
@@ -706,6 +812,11 @@ class _TopBar extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Фото примерки',
+            onPressed: onPhoto,
+            icon: const Icon(Icons.photo_camera_outlined, color: AppColors.white),
           ),
           IconButton(
             tooltip: showJoints ? 'Скрыть точки тела' : 'Показать точки тела',

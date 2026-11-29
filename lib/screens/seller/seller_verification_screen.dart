@@ -10,6 +10,7 @@ import '../../core/routes/app_routes.dart';
 import '../../core/routes/main_tab.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
+import '../../core/utils/input_masks.dart';
 import '../../core/utils/taxpayer_id.dart';
 import '../../core/utils/validators.dart';
 import '../../data/repositories/moderation_repository.dart';
@@ -55,7 +56,9 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
   void initState() {
     super.initState();
     final User? user = context.read<AuthState>().currentUser;
-    _phone.text = user?.phone ?? '';
+    _phone.text = KzPhoneMask()
+        .formatEditUpdate(TextEditingValue.empty, TextEditingValue(text: user?.phone ?? ''))
+        .text;
     _name.text = user?.fullName ?? '';
     if (!widget.openShop && user?.id != null) _loadExisting(user!.id!);
   }
@@ -69,7 +72,9 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
       _name.text = legal.legalName ?? _name.text;
       _phone.text = legal.phone ?? _phone.text;
       _address.text = legal.address ?? '';
-      _iban.text = legal.bankAccount ?? '';
+      _iban.text = KzIbanMask()
+          .formatEditUpdate(TextEditingValue.empty, TextEditingValue(text: legal.bankAccount ?? ''))
+          .text;
       _taxRegime = legal.taxRegime;
       _director.text = legal.directorName ?? '';
       _directorIin.text = legal.directorIin ?? '';
@@ -215,18 +220,21 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
               ),
             const SizedBox(height: AppSizes.m),
             AppTextField(
-              label: bin ? 'Наименование организации' : 'ФИО полностью',
+              label: bin ? 'Наименование организации' : 'ФИО полностью (как в удостоверении)',
               controller: _name,
               maxLength: 120,
-              validator: (v) => (v?.trim().length ?? 0) < 5
-                  ? (bin ? 'Введите наименование' : 'Введите фамилию, имя и отчество')
-                  : null,
+              textCapitalization: TextCapitalization.words,
+              validator: (v) => bin
+                  ? ((v?.trim().length ?? 0) < 5 ? 'Введите наименование' : null)
+                  : Validators.fullName(v),
             ),
             const SizedBox(height: AppSizes.m),
             AppTextField(
               label: 'Контактный телефон',
               controller: _phone,
+              hint: '+7 700 123 45 67',
               keyboardType: TextInputType.phone,
+              inputFormatters: [KzPhoneMask()],
               validator: Validators.phone,
             ),
             const SizedBox(height: AppSizes.m),
@@ -241,10 +249,11 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
             if (bin) ...[
               const SizedBox(height: AppSizes.m),
               AppTextField(
-                label: 'Руководитель (ФИО)',
+                label: 'Руководитель — ФИО полностью',
                 controller: _director,
                 maxLength: 120,
-                validator: (v) => (v?.trim().length ?? 0) < 5 ? 'Введите ФИО руководителя' : null,
+                textCapitalization: TextCapitalization.words,
+                validator: Validators.fullName,
               ),
               const SizedBox(height: AppSizes.m),
               AppTextField(
@@ -260,10 +269,10 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
             const SizedBox(height: AppSizes.m),
             AppTextField(
               label: 'Расчётный счёт (IBAN)',
-              hint: 'KZ и 18 знаков',
+              hint: 'KZ00 0000 0000 0000 0000',
               controller: _iban,
               textCapitalization: TextCapitalization.characters,
-              maxLength: 24,
+              inputFormatters: [KzIbanMask()],
               validator: Validators.kzIban,
             ),
             const SizedBox(height: AppSizes.m),

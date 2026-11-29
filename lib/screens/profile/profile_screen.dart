@@ -18,6 +18,7 @@ import '../../models/user_sizes.dart';
 import '../../state/auth_state.dart';
 import '../legal/legal_screen.dart';
 import '../../state/notification_state.dart';
+import '../../state/seller_badge_state.dart';
 import '../../state/profile_state.dart';
 import '../../widgets/app_card.dart';
 
@@ -70,13 +71,20 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
-  void _openEdit(BuildContext context) =>
-      Navigator.of(context).pushNamed(AppRoutes.editProfile);
+  /// У продавца вместо роста и размеров — данные продавца (ИИН/БИН,
+  /// счёт, адрес): ему важны они, а не параметры для подбора одежды.
+  void _openEdit(BuildContext context) => Navigator.of(context).pushNamed(
+        context.read<AuthState>().currentUser?.isSeller ?? false
+            ? AppRoutes.sellerVerification
+            : AppRoutes.editProfile,
+      );
 
   @override
   Widget build(BuildContext context) {
     final AuthState authState = context.watch<AuthState>();
     final User? user = authState.currentUser;
+    final bool seller = user?.isSeller ?? false;
+    final bool legalComplete = !seller || context.watch<SellerBadgeState>().legalComplete;
     final ProfileState profileState = context.watch<ProfileState>();
     if (user == null) return const SizedBox.shrink();
     final UserSizes? sizes = profileState.sizes;
@@ -150,13 +158,24 @@ class ProfileScreen extends StatelessWidget {
           ),
           Text(user.email, textAlign: TextAlign.center, style: AppTextStyles.caption),
           const SizedBox(height: AppSizes.l),
-          if (profileState.isLoading && sizes == null)
-            const Center(child: CircularProgressIndicator())
-          else if (sizes == null || !sizes.isComplete)
-            _FillProfileBanner(onTap: () => _openEdit(context)),
-          if (sizes != null) ...[
-            if (!sizes.isComplete) const SizedBox(height: AppSizes.m),
-            _ParametersCard(sizes: sizes),
+          if (seller) ...[
+            _MenuItem(
+              icon: Icons.badge_outlined,
+              title: legalComplete
+                  ? 'Данные продавца'
+                  : 'Данные продавца — заполните, чтобы продавать',
+              badge: legalComplete ? 0 : 1,
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.sellerVerification),
+            ),
+          ] else ...[
+            if (profileState.isLoading && sizes == null)
+              const Center(child: CircularProgressIndicator())
+            else if (sizes == null || !sizes.isComplete)
+              _FillProfileBanner(onTap: () => _openEdit(context)),
+            if (sizes != null) ...[
+              if (!sizes.isComplete) const SizedBox(height: AppSizes.m),
+              _ParametersCard(sizes: sizes),
+            ],
           ],
           const SizedBox(height: AppSizes.l),
           _MenuItem(
@@ -165,11 +184,12 @@ class ProfileScreen extends StatelessWidget {
             badge: context.watch<NotificationState>().unread,
             onTap: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
           ),
-          _MenuItem(
-            icon: Icons.tune,
-            title: 'Анкета для подбора',
-            onTap: () => Navigator.of(context).pushNamed(AppRoutes.preferences),
-          ),
+          if (!seller)
+            _MenuItem(
+              icon: Icons.tune,
+              title: 'Анкета для подбора',
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.preferences),
+            ),
           _MenuItem(
             icon: Icons.receipt_long_outlined,
             title: 'История заказов',

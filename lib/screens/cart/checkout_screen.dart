@@ -11,6 +11,7 @@ import '../../core/routes/app_routes.dart';
 import '../../core/routes/main_tab.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
+import '../../core/utils/input_masks.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/validators.dart';
 import '../../models/cart_item.dart';
@@ -214,10 +215,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               hint: '+7 700 000 00 00',
               controller: _phone,
               keyboardType: TextInputType.phone,
-              maxLength: 18,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[0-9+() -]')),
-              ],
+              inputFormatters: [KzPhoneMask()],
               validator: Validators.phone,
             ),
             const SizedBox(height: AppSizes.m),

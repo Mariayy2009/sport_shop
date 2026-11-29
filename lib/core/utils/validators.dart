@@ -166,4 +166,19 @@ class Validators {
     if (!TaxpayerId.isValidKzIban(text)) return 'Неверный IBAN: не сходится контрольное число';
     return null;
   }
+
+  /// ФИО полностью, как в удостоверении: фамилия и имя обязательны,
+  /// отчество — если есть. Только буквы, дефис и пробелы.
+  static String? fullName(String? value) {
+    final String text = (value ?? '').trim();
+    if (text.isEmpty) return 'Введите фамилию, имя и отчество';
+    if (!RegExp(r"^[A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі\- ']+$").hasMatch(text)) {
+      return 'Только буквы: фамилия, имя, отчество';
+    }
+    final List<String> words = text.split(RegExp(r'\s+'));
+    if (words.length < 2 || words.any((w) => w.replaceAll('-', '').length < 2)) {
+      return 'Укажите полностью: фамилию, имя и отчество (если есть)';
+    }
+    return null;
+  }
 }

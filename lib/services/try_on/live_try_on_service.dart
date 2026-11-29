@@ -43,6 +43,17 @@ class LiveTryOnService {
       StreamController<BodyShading>.broadcast();
   bool _busy = false;
   bool _shadingBusy = false;
+
+  /// Запрошен снимок для фото: следующий кадр копируется сюда.
+  Completer<ScanFrame>? _capture;
+
+  /// Кадр камеры для фото примерки (без интерфейса приложения).
+  Future<ScanFrame> captureFrame() {
+    final Completer<ScanFrame> capture = Completer<ScanFrame>();
+    _capture = capture;
+    return capture.future.timeout(const Duration(seconds: 3));
+  }
+  DateTime _lastShading = DateTime(2000);
   ui.Color? _skin;
   int _skinFrame = 0;
   bool _running = false;
@@ -89,7 +100,7 @@ class LiveTryOnService {
 
   /// Силуэт тела обновляется через кадр: маска меняется медленнее позы,
   /// а так обе модели укладываются в частоту камеры.
-  static const int _maskEvery = 3;
+  static const int _maskEvery = 2;
 
   /// Размер кадра в вертикальной ориентации экрана.
   Size? get previewSize {
@@ -183,12 +194,32 @@ class LiveTryOnService {
       _poses.add(pose);
       // Свет и силуэт считаются отдельно и не задерживают позу:
       // одежда следует за телом без рывков.
-      if (withShading && !_shadingBusy) {
+      // Тени и силуэт меняются медленно — хватает ~6 раз в секунду;
+      // отдельный поток на каждый кадр камеры давал лаги.
+      final DateTime now = DateTime.now();
+      if (withShading &&
+          !_shadingBusy &&
+          now.difference(_lastShading) >= const Duration(milliseconds: 160)) {
+        _lastShading = now;
         _shadingBusy = true;
         unawaited(
           _updateShading(_FrameCopy.of(image), input, pose)
               .whenComplete(() => _shadingBusy = false),
         );
+      }
+      final Completer<ScanFrame>? capture = _capture;
+      if (capture != null && !capture.isCompleted) {
+        _capture = null;
+        capture.complete(ScanFrame(
+          planes: [for (final Plane plane in image.planes) Uint8List.fromList(plane.bytes)],
+          bytesPerRow: [for (final Plane plane in image.planes) plane.bytesPerRow],
+          bytesPerPixel: [for (final Plane plane in image.planes) plane.bytesPerPixel],
+          width: image.width,
+          height: image.height,
+          rotation: _current?.sensorOrientation ?? 0,
+          mirror: isFrontCamera,
+          bgra: image.format.group == ImageFormatGroup.bgra8888,
+        ));
       }
       final void Function(ScanFrame, BodyPose)? scan = onScanFrame;
       if (scan != null) {

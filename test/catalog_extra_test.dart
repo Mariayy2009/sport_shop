@@ -49,7 +49,7 @@ void main() {
     expect(live('Кимоно киокушинкай'), isTrue);
     expect(live('Футболка тренировочная Nike Academy'), isTrue);
     expect(live('Шорты беговые 2 в 1'), isTrue);
-    expect(live('Форма волейбольная женская'), isTrue);
+    expect(live('Форма волейбольная женская'), isFalse); // форма с номером — без примерки
     expect(TryOnSupport.of(all.firstWhere(
         (p) => p.name == 'Комплект для фитнеса: топ и леггинсы')).any, isFalse);
     expect(TryOnSupport.of(all.firstWhere(

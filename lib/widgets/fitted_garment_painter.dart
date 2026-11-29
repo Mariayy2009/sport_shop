@@ -51,13 +51,9 @@ class FittedGarmentPainter {
     final List<_Strip> strips =
         bottom ? _bottom(body, cutout, sizeScale) : _top(body, cutout, sizeScale);
 
-    // 1. Своя одежда, которой у новой вещи нет, — закрашиваем кожей.
-    if (skin != null && shading != null) {
-      final Path cover = bottom
-          ? (shape == GarmentShape.shorts ? body.legs() : Path())
-          : (shape == GarmentShape.longSleeve ? Path() : body.arms());
-      _paintSkin(canvas, frame, cover, skin, shading);
-    }
+    // Своя одежда кожей больше не закрашивается: это было медленно и
+    // выглядело неестественно. Покупателю советуем примерять в майке и
+    // шортах — как в настоящей примерочной.
 
     // 2. Вещь; поверх — свет и складки кадра (только на вещи).
     // Вещь рисуется полосами: каждая полоса фото — со своим поворотом
@@ -161,42 +157,6 @@ class FittedGarmentPainter {
     }
   }
 
-  /// Кожа по [cover], только там, где человек (маска в альфа-канале
-  /// [shading]), с тенями кадра.
-  static void _paintSkin(
-    Canvas canvas,
-    Rect frame,
-    Path cover,
-    Color skin,
-    ui.Image shading,
-  ) {
-    final Rect source = Rect.fromLTWH(
-      0, 0, shading.width.toDouble(), shading.height.toDouble(),
-    );
-    final Paint color = Paint()..color = skin;
-    canvas.saveLayer(frame, Paint());
-    canvas.drawPath(cover, color);
-    // Тени и складки кадра — только на закрашенном месте.
-    canvas.saveLayer(frame, Paint()..blendMode = BlendMode.srcATop);
-    canvas.drawPath(cover, color);
-    canvas.drawImageRect(
-      shading, source, frame,
-      Paint()
-        ..filterQuality = FilterQuality.medium
-        ..blendMode = BlendMode.hardLight,
-    );
-    canvas.restore();
-    // Только в пределах силуэта человека (маска — альфа-канал).
-    canvas.drawImageRect(
-      shading, source, frame,
-      // Без сглаживания маска маленькая и видна «квадратами».
-      Paint()
-        ..filterQuality = FilterQuality.medium
-        ..blendMode = BlendMode.dstIn,
-    );
-    canvas.restore();
-  }
-
   // ---------------------------------------------------------------------------
   // Верх: вещь целиком, по линии плеч и бёдер
 
@@ -251,7 +211,58 @@ class FittedGarmentPainter {
         waistCenter +
         across * ((px - cutout.centerX) * scale) +
         down * ((py - cutout.topSpanY) * scale * length);
-    return _grid(cutout.bounds, map);
+
+    final Rect b = cutout.bounds;
+    final double crotch = cutout.crotchRow.clamp(b.top, b.bottom);
+    final List<Offset>? left = body.leg(true), right = body.leg(false);
+    // Штанины не видны на фото или ног нет в кадре — одной картинкой.
+    if (crotch >= b.bottom - 4 || left == null || right == null) {
+      return _grid(b, map);
+    }
+    // Выше развилки — пояс и бёдра одной полосой…
+    final List<_Strip> strips = _grid(Rect.fromLTRB(b.left, b.top, b.right, crotch), map);
+    // …ниже — каждая штанина вдоль своей ноги: бедро → колено → щиколотка.
+    final Offset crotchPoint = map(cutout.centerX, crotch);
+    for (final (List<Offset> leg, double x0, double x1) in [
+      (left, b.left, cutout.centerX),
+      (right, cutout.centerX, b.right),
+    ]) {
+      // Откуда по ноге начинается штанина — от уровня развилки.
+      final double start = math.max(0, (crotchPoint - leg.first).dx * down.dx +
+          (crotchPoint - leg.first).dy * down.dy);
+      const int r = rows;
+      final double rowHeight = (b.bottom - crotch) / r;
+      for (int j = 0; j < r; j++) {
+        final double y0 = crotch + rowHeight * j;
+        final double mid = (j + 0.5) * rowHeight * scale * length;
+        final (Offset at, Offset dir) = _along(leg, start + mid);
+        strips.add(_Strip(
+          source: Rect.fromLTRB(x0, y0, x1, y0 + rowHeight),
+          center: at,
+          angle: math.atan2(dir.dy, dir.dx) - math.pi / 2,
+          width: (x1 - x0) * scale,
+          height: rowHeight * scale * length + 1,
+        ));
+      }
+    }
+    return strips;
+  }
+
+  /// Точка на ломаной ноги на расстоянии [distance] от бедра и
+  /// направление ноги в ней; дальше щиколотки — продолжение голени.
+  static (Offset, Offset) _along(List<Offset> chain, double distance) {
+    double left = distance;
+    for (int i = 1; i < chain.length; i++) {
+      final Offset seg = chain[i] - chain[i - 1];
+      final double len = seg.distance;
+      if (len == 0) continue;
+      if (left <= len || i == chain.length - 1) {
+        final Offset dir = seg / len;
+        return (chain[i - 1] + dir * left, dir);
+      }
+      left -= len;
+    }
+    return (chain.first, const Offset(0, 1));
   }
 
   // ---------------------------------------------------------------------------
@@ -379,12 +390,18 @@ class _Body {
     return [shoulder, elbow, if (wrist != null) wrist];
   }
 
+  /// Нога по экрану: бедро → колено → щиколотка. Чего камера не видит
+  /// уверенно, достраивается вниз по пропорциям корпуса.
   List<Offset>? leg(bool screenLeft) {
     final Offset? hip = screenLeft ? hipsLeft : hipsRight;
-    final Offset? knee = joints[_side(BodyJoint.leftKnee, BodyJoint.rightKnee, screenLeft)];
-    if (hip == null || knee == null) return null;
-    final Offset? ankle = joints[_side(BodyJoint.leftAnkle, BodyJoint.rightAnkle, screenLeft)];
-    return [hip, knee, if (ankle != null) ankle];
+    if (hip == null) return null;
+    final double part = (hipMid - shoulderMid).distance * 0.95;
+    final Offset knee = joints[_side(BodyJoint.leftKnee, BodyJoint.rightKnee, screenLeft)] ??
+        hip + _down * part;
+    final Offset dir = FittedGarmentPainter._unit(knee - hip);
+    final Offset ankle = joints[_side(BodyJoint.leftAnkle, BodyJoint.rightAnkle, screenLeft)] ??
+        knee + dir * part;
+    return [hip, knee, ankle];
   }
 
   /// Обе руки — «колбасками» по суставам: здесь своя одежда

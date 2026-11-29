@@ -100,6 +100,25 @@ class _SellerScanScreenState extends State<SellerScanScreen> {
                     'с настоящими складками, принтом и видом со спины.',
                     style: AppTextStyles.bodySecondary,
                   ),
+                  const SizedBox(height: AppSizes.s),
+                  AppCard(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.lightbulb_outline),
+                        const SizedBox(width: AppSizes.s),
+                        Expanded(
+                          child: Text(
+                            'Для качественной примерки надевайте вещь на майку и '
+                            'облегающие шорты — без объёмной одежды под ней. Верх — '
+                            'поверх майки, шорты и штаны — на голые ноги или тонкие '
+                            'шорты. Встаньте на однотонном фоне при хорошем свете.',
+                            style: AppTextStyles.body,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: AppSizes.l),
                   if (items.isEmpty)
                     const Text(

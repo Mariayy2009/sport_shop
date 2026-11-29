@@ -22,7 +22,12 @@ class GarmentCutout {
     required this.sleeveBottom,
     required this.hipRow,
     required this.hipSpan,
-  });
+    double? crotchRow,
+  }) : crotchRow = crotchRow ?? bounds.bottom;
+
+  /// У шорт и штанов — строка, где расходятся штанины (ниже неё каждая
+  /// штанина идёт по своей ноге). У верха — низ вещи.
+  final double crotchRow;
 
   /// Строка фото, которая ложится на линию бёдер, и ширина вещи на ней.
   final double hipRow;
@@ -78,6 +83,8 @@ class GarmentCutout {
         sleeveBottom: anchors.hipY,
         hipRow: anchors.hipY,
         hipSpan: anchors.hipSpan,
+        // Скан низа: развилка чуть ниже суставов бёдер.
+        crotchRow: anchors.hipY + (h - anchors.hipY) * 0.12,
       );
     } on Exception {
       return null;
@@ -126,6 +133,7 @@ class GarmentCutout {
         sleeveBottom: mask.sleeveBottom,
         hipRow: mask.hipRow,
         hipSpan: mask.hipSpan,
+        crotchRow: mask.crotchRow,
       );
     } on Exception {
       return null;
@@ -386,7 +394,22 @@ class GarmentCutout {
       if (l >= 0 && (l < torsoLeft - 2 || r > torsoRight + 2)) sleeveBottom = y;
     }
 
+    // Развилка штанин: сверху вниз по середине вещи — первая строка,
+    // где посередине уже фон (между штанинами).
+    double crotchRow = maxY + 1.0;
+    if (isBottom) {
+      final int cx = (minX + maxX) ~/ 2;
+      for (int y = (row + height * 0.12).round(); y <= maxY; y++) {
+        bool gap(int x) => x >= 0 && x < w && background[y * w + x] == 1;
+        if (gap(cx) && gap(cx - 1) && gap(cx + 1)) {
+          crotchRow = y.toDouble();
+          break;
+        }
+      }
+    }
+
     return CutoutMask(
+      crotchRow: crotchRow,
       rgba: rgba,
       bounds: ui.Rect.fromLTRB(
         minX.toDouble(), minY.toDouble(), maxX + 1.0, maxY + 1.0,
@@ -404,7 +427,7 @@ class GarmentCutout {
 
 /// Результат [GarmentCutout.cut].
 class CutoutMask {
-  const CutoutMask({
+  CutoutMask({
     required this.rgba,
     required this.bounds,
     required this.topSpanY,
@@ -414,8 +437,10 @@ class CutoutMask {
     required this.sleeveBottom,
     required this.hipRow,
     required this.hipSpan,
-  });
+    double? crotchRow,
+  }) : crotchRow = crotchRow ?? bounds.bottom;
 
+  final double crotchRow;
   final Uint8List rgba;
   final double hipRow;
   final double hipSpan;

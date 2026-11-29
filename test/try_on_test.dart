@@ -107,11 +107,12 @@ void main() {
       expect(tee.category, TryOnCategory.tops);
       expect(tee.shape, GarmentShape.tshirt);
 
-      final TryOnSupport uniform = TryOnSupport.of(await product('Волейбольная форма'));
-      expect(uniform.category, TryOnCategory.tops);
-      expect(uniform.shape, GarmentShape.jersey);
-      expect(TryOnSupport.of(await product('Баскетбольная форма')).shape,
-          GarmentShape.jersey);
+      // Игровая форма с номерами и надписями не примеряется.
+      for (final String name in ['Волейбольная форма', 'Баскетбольная форма']) {
+        final TryOnSupport uniform = TryOnSupport.of(await product(name));
+        expect(uniform.any, isFalse, reason: name);
+        expect(uniform.reason, contains('форму'));
+      }
 
       expect(TryOnSupport.of(await product('Шорты волейбольные')).shape,
           GarmentShape.shorts);

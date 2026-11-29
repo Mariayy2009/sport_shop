@@ -210,12 +210,28 @@ class BodyRig {
 
     final Vec3? hipA = at(pick(BodyJoint.leftHip, BodyJoint.rightHip));
     final Vec3? hipB = at(pick(BodyJoint.rightHip, BodyJoint.leftHip));
-    final Vec3? kneeA = at(pick(BodyJoint.leftKnee, BodyJoint.rightKnee));
-    final Vec3? kneeB = at(pick(BodyJoint.rightKnee, BodyJoint.leftKnee));
+    // Колени и щиколотки камера часто видит неуверенно (ноги в тени,
+    // у края кадра) — тогда штанина пропадала. Достраиваем ногу вниз
+    // по пропорциям: бедро и голень примерно равны длине корпуса.
+    final double legPart = lh != null && rh != null
+        ? (midShoulder - (lh + rh) * 0.5).length * 0.95
+        : across.length * 1.4;
+    Vec3? extend(Vec3? from, Vec3? previous) {
+      if (from == null) return null;
+      final Vec3 dir = previous == null || (from - previous).length < 2
+          ? const Vec3(0, 1, 0)
+          : (from - previous).normalized;
+      return from + dir * legPart;
+    }
+
+    final Vec3? kneeA = at(pick(BodyJoint.leftKnee, BodyJoint.rightKnee)) ?? extend(hipA, null);
+    final Vec3? kneeB = at(pick(BodyJoint.rightKnee, BodyJoint.leftKnee)) ?? extend(hipB, null);
     limb('leg_l', hipA, kneeA);
     limb('leg_r', hipB, kneeB);
-    limb('shin_l', kneeA, at(pick(BodyJoint.leftAnkle, BodyJoint.rightAnkle)));
-    limb('shin_r', kneeB, at(pick(BodyJoint.rightAnkle, BodyJoint.leftAnkle)));
+    limb('shin_l', kneeA,
+        at(pick(BodyJoint.leftAnkle, BodyJoint.rightAnkle)) ?? extend(kneeA, hipA));
+    limb('shin_r', kneeB,
+        at(pick(BodyJoint.rightAnkle, BodyJoint.leftAnkle)) ?? extend(kneeB, hipB));
     return result;
   }
 }
