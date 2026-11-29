@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/errors/app_exception.dart';
+import '../../core/utils/taxpayer_id.dart';
 import '../../models/product.dart';
 import '../../services/moderation/content_checker.dart';
 import '../database/app_database.dart';
@@ -130,7 +131,26 @@ class SellerLegal {
     this.address,
     this.agreedAt,
     this.rulesVersion,
+    this.bankAccount,
+    this.taxRegime,
+    this.directorName,
+    this.directorIin,
   });
+
+  /// Расчётный счёт для выплат (IBAN Казахстана).
+  final String? bankAccount;
+  final String? taxRegime;
+
+  /// У ТОО — руководитель и его ИИН.
+  final String? directorName;
+  final String? directorIin;
+
+  static const List<String> taxRegimes = [
+    'Специальный режим для самозанятых',
+    'Упрощённая декларация',
+    'Общеустановленный режим',
+    'Другой специальный режим',
+  ];
 
   /// «ИП», «ТОО» или «Самозанятый».
   final String? legalForm;
@@ -151,7 +171,9 @@ class SellerLegal {
 
   /// Можно торговать: всё заполнено и правила приняты.
   bool get complete =>
-      [legalForm, iin, legalName, phone, address].every((v) => v != null && v.isNotEmpty) &&
+      [legalForm, iin, legalName, phone, address, bankAccount, taxRegime]
+          .every((v) => v != null && v.isNotEmpty) &&
+      (!isBin || [directorName, directorIin].every((v) => v != null && v.isNotEmpty)) &&
       agreedAt != null;
 
   factory SellerLegal.fromMap(Map<String, Object?> map) => SellerLegal(
@@ -162,6 +184,10 @@ class SellerLegal {
         address: map['legal_address'] as String?,
         agreedAt: DateTime.tryParse((map['agreed_at'] as String?) ?? ''),
         rulesVersion: map['rules_version'] as String?,
+        bankAccount: map['bank_account'] as String?,
+        taxRegime: map['tax_regime'] as String?,
+        directorName: map['director_name'] as String?,
+        directorIin: map['director_iin'] as String?,
       );
 
   Map<String, Object?> toMap() => {
@@ -172,6 +198,10 @@ class SellerLegal {
         'legal_address': address,
         'agreed_at': agreedAt?.toIso8601String(),
         'rules_version': rulesVersion,
+        'bank_account': bankAccount,
+        'tax_regime': taxRegime,
+        'director_name': directorName,
+        'director_iin': directorIin,
       };
 }
 
@@ -403,6 +433,10 @@ class LocalModerationRepository implements ModerationRepository {
       ..writeln('ФИО / наименование: ${v(legal.legalName)}')
       ..writeln('Телефон: ${v(legal.phone)}; email: ${s['email']}')
       ..writeln('Юридический адрес: ${v(legal.address)}')
+      ..writeln('Расчётный счёт: ${v(legal.bankAccount)}; налоговый режим: ${v(legal.taxRegime)}')
+      ..writeln(legal.isBin
+          ? 'Руководитель: ${v(legal.directorName)}, ИИН ${v(legal.directorIin)}'
+          : 'Данные из ИИН: ${TaxpayerId.describe(legal.iin ?? '', bin: false)}')
       ..writeln('Аккаунт создан: ${v(s['user_created'])}; правила приняты: '
           '${legal.agreedAt?.toIso8601String().substring(0, 10) ?? 'нет'} (редакция ${v(legal.rulesVersion)})')
       ..writeln('Статус магазина: ${v(s['status'])} ${s['status_reason'] == null ? '' : '(${s['status_reason']})'}')

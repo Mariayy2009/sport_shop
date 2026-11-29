@@ -28,24 +28,50 @@ void main() {
   test('поворот на 360°: перед, бок, спина, бок — сканирование готово', () {
     final GarmentScan scan = GarmentScan(isBottom: false);
     // Бок до переда не считается — человек должен начать лицом к камере.
-    scan.addPose(person(width: 0.06));
+    final DateTime t = DateTime(2026);
+    scan.addPose(person(width: 0.06), now: t);
     expect(scan.seen, isEmpty);
-    expect(scan.addPose(person()), ScanView.front);
-    expect(scan.addPose(person(width: 0.06)), ScanView.sideA);
-    expect(scan.addPose(person(face: false)), ScanView.back);
-    expect(scan.addPose(person(width: 0.06, face: false)), ScanView.sideB);
+    expect(scan.addPose(person(), now: t), ScanView.front);
+    expect(scan.addPose(person(width: 0.06), now: t.add(const Duration(seconds: 1))), ScanView.sideA);
+    expect(scan.addPose(person(face: false), now: t.add(const Duration(seconds: 3))), ScanView.back);
+    expect(scan.addPose(person(width: 0.06, face: false), now: t.add(const Duration(seconds: 5))),
+        ScanView.sideB);
     expect(scan.progress, 1);
     expect(scan.isComplete, isFalse); // кадра спереди ещё нет
   });
 
   test('спиной камера «додумывает» лицо — после бока это всё равно спина', () {
     final GarmentScan scan = GarmentScan(isBottom: true);
-    expect(scan.addPose(person()), ScanView.front);
-    expect(scan.addPose(person(width: 0.06)), ScanView.sideA);
-    // Затылок: модель уверена в «носе» на 0,85.
-    expect(scan.addPose(person(nose: 0.85)), ScanView.back);
-    expect(scan.addPose(person(width: 0.06, nose: 0.85)), ScanView.sideB);
+    final DateTime t = DateTime(2026);
+    expect(scan.addPose(person(), now: t), ScanView.front);
+    expect(scan.addPose(person(width: 0.06), now: t.add(const Duration(seconds: 1))), ScanView.sideA);
+    // Затылок: модель уверена в «носе» на 0,85, плечи уже, чем спереди.
+    expect(scan.addPose(person(width: 0.14, nose: 0.85), now: t.add(const Duration(seconds: 3))),
+        ScanView.back);
+    expect(scan.addPose(person(width: 0.06, nose: 0.85), now: t.add(const Duration(seconds: 5))),
+        ScanView.sideB);
     expect(scan.progress, 1);
+  });
+
+  test('спиной плечи меняются местами на экране — это спина, даже если «лицо» видно', () {
+    final GarmentScan scan = GarmentScan(isBottom: false);
+    final DateTime t = DateTime(2026);
+    expect(scan.addPose(person(), now: t), ScanView.front);
+    expect(scan.addPose(person(width: 0.06), now: t.add(const Duration(seconds: 1))), ScanView.sideA);
+    // Отрицательная ширина — левое плечо оказалось с другой стороны.
+    expect(scan.addPose(person(width: -0.18, nose: 0.99), now: t.add(const Duration(seconds: 3))),
+        ScanView.back);
+  });
+
+  test('кнопка «Снять спину»: широкий кадр в ближайшие секунды — спина', () {
+    final GarmentScan scan = GarmentScan(isBottom: false);
+    final DateTime t = DateTime(2026);
+    scan.addPose(person(), now: t);
+    scan.expectBack(now: t.add(const Duration(seconds: 1)));
+    expect(scan.addPose(person(nose: 0.99), now: t.add(const Duration(seconds: 2))), ScanView.back);
+    // Окно закончилось — снова обычное распознавание.
+    scan.expectBack(now: t.add(const Duration(seconds: 3)));
+    expect(scan.addPose(person(), now: t.add(const Duration(seconds: 9))), ScanView.front);
   });
 
   test('вещь вырезается из кадра по маске человека, без зеркала', () {

@@ -10,6 +10,7 @@ import '../../core/routes/app_routes.dart';
 import '../../core/routes/main_tab.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
+import '../../core/utils/taxpayer_id.dart';
 import '../../core/utils/validators.dart';
 import '../../data/repositories/moderation_repository.dart';
 import '../../data/repositories/user_repository.dart';
@@ -42,6 +43,10 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _phone = TextEditingController();
   final TextEditingController _address = TextEditingController();
+  final TextEditingController _iban = TextEditingController();
+  final TextEditingController _director = TextEditingController();
+  final TextEditingController _directorIin = TextEditingController();
+  String? _taxRegime;
   String _form = SellerLegal.forms.first;
   bool _rules = false, _goods = false, _police = false;
   bool _showErrors = false, _saving = false;
@@ -64,12 +69,16 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
       _name.text = legal.legalName ?? _name.text;
       _phone.text = legal.phone ?? _phone.text;
       _address.text = legal.address ?? '';
+      _iban.text = legal.bankAccount ?? '';
+      _taxRegime = legal.taxRegime;
+      _director.text = legal.directorName ?? '';
+      _directorIin.text = legal.directorIin ?? '';
     });
   }
 
   @override
   void dispose() {
-    for (final c in [_shop, _iin, _name, _phone, _address]) {
+    for (final c in [_shop, _iin, _name, _phone, _address, _iban, _director, _directorIin]) {
       c.dispose();
     }
     super.dispose();
@@ -78,6 +87,10 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
   Future<void> _save() async {
     setState(() => _showErrors = true);
     final bool formOk = _formKey.currentState?.validate() ?? false;
+    if (formOk && _taxRegime == null) {
+      AppMessages.showWarning(context, 'Выберите налоговый режим');
+      return;
+    }
     if (!formOk || !_rules || !_goods || !_police) {
       AppMessages.showWarning(
         context,
@@ -99,6 +112,10 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
       address: _address.text.trim(),
       agreedAt: DateTime.now(),
       rulesVersion: LegalDoc.version,
+      bankAccount: _iban.text.replaceAll(' ', '').toUpperCase(),
+      taxRegime: _taxRegime,
+      directorName: _form == 'ТОО' ? _director.text.trim() : null,
+      directorIin: _form == 'ТОО' ? _directorIin.text.trim() : null,
     );
     setState(() => _saving = true);
     try {
@@ -183,8 +200,19 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               maxLength: 12,
-              validator: (v) => Validators.iin(v, bin: bin),
+              onChanged: (_) => setState(() {}),
+              // Владелец ИИН должен быть совершеннолетним.
+              validator: (v) => bin ? Validators.iin(v, bin: true) : Validators.adultIin(v),
             ),
+            // Что видно из самого номера — продавец сразу замечает опечатку.
+            if (TaxpayerId.describe(_iin.text.trim(), bin: bin).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSizes.s, top: AppSizes.xxs),
+                child: Text(
+                  TaxpayerId.describe(_iin.text.trim(), bin: bin),
+                  style: AppTextStyles.caption,
+                ),
+              ),
             const SizedBox(height: AppSizes.m),
             AppTextField(
               label: bin ? 'Наименование организации' : 'ФИО полностью',
@@ -209,6 +237,60 @@ class _SellerVerificationScreenState extends State<SellerVerificationScreen> {
               maxLength: 200,
               validator: (v) =>
                   (v?.trim().length ?? 0) < 10 ? 'Укажите город, улицу и дом' : null,
+            ),
+            if (bin) ...[
+              const SizedBox(height: AppSizes.m),
+              AppTextField(
+                label: 'Руководитель (ФИО)',
+                controller: _director,
+                maxLength: 120,
+                validator: (v) => (v?.trim().length ?? 0) < 5 ? 'Введите ФИО руководителя' : null,
+              ),
+              const SizedBox(height: AppSizes.m),
+              AppTextField(
+                label: 'ИИН руководителя',
+                hint: '12 цифр',
+                controller: _directorIin,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                maxLength: 12,
+                validator: Validators.adultIin,
+              ),
+            ],
+            const SizedBox(height: AppSizes.m),
+            AppTextField(
+              label: 'Расчётный счёт (IBAN)',
+              hint: 'KZ и 18 знаков',
+              controller: _iban,
+              textCapitalization: TextCapitalization.characters,
+              maxLength: 24,
+              validator: Validators.kzIban,
+            ),
+            const SizedBox(height: AppSizes.m),
+            const Text('Налоговый режим', style: AppTextStyles.fieldLabel),
+            const SizedBox(height: AppSizes.xs),
+            Wrap(
+              spacing: AppSizes.s,
+              runSpacing: AppSizes.xs,
+              children: [
+                for (final String regime in SellerLegal.taxRegimes)
+                  ChoiceChip(
+                    label: Text(regime),
+                    selected: regime == _taxRegime,
+                    selectedColor: AppColors.black,
+                    labelStyle: TextStyle(
+                      color: regime == _taxRegime ? AppColors.white : AppColors.textPrimary,
+                    ),
+                    onSelected: (_) => setState(() => _taxRegime = regime),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSizes.s),
+            const Text(
+              'Администратор сверяет ИИН/БИН и налоговый статус в Комитете '
+              'госдоходов (portal.kgd.gov.kz). Если данные не совпадут, магазин '
+              'не допустят к продаже.',
+              style: AppTextStyles.caption,
             ),
             const SizedBox(height: AppSizes.m),
             Wrap(children: [_doc(LegalDoc.sellerRules), _doc(LegalDoc.terms), _doc(LegalDoc.privacy)]),

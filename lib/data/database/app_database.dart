@@ -150,27 +150,34 @@ class AppDatabase {
         await SeedData.applyGalleries(db);
       }
       if (oldVersion < 20) {
-        final Set<String> sellerColumns = {
-          for (final Map<String, Object?> row
-              in await db.rawQuery('PRAGMA table_info(${DatabaseSchema.sellers})'))
-            row['name']! as String,
-        };
-        for (final String column in DatabaseSchema.sellerLegalColumns.split(',\n')) {
-          final String definition = column.trim();
-          if (sellerColumns.contains(definition.split(' ').first)) continue;
-          await db.execute('ALTER TABLE ${DatabaseSchema.sellers} ADD COLUMN $definition');
-        }
+        await _addSellerLegalColumns(db);
         await db.execute('ALTER TABLE ${DatabaseSchema.products} ADD COLUMN certificate TEXT');
         await db.execute(DatabaseSchema.createLawReports);
         await SeedData.insertSportShop(db);
         await SeedData.applyDemoCertificates(db);
       }
+      // v21 — те же данные продавца, плюс IBAN, налоговый режим, директор.
+      if (oldVersion < 21) await _addSellerLegalColumns(db);
       return;
     }
     for (final String table in DatabaseSchema.tablesInDropOrder) {
       await db.execute('DROP TABLE IF EXISTS $table');
     }
     await _onCreate(db, newVersion);
+  }
+
+  /// Колонки данных продавца, которых ещё нет в таблице sellers.
+  static Future<void> _addSellerLegalColumns(Database db) async {
+    final Set<String> existing = {
+      for (final Map<String, Object?> row
+          in await db.rawQuery('PRAGMA table_info(${DatabaseSchema.sellers})'))
+        row['name']! as String,
+    };
+    for (final String column in DatabaseSchema.sellerLegalColumns.split(',\n')) {
+      final String definition = column.trim();
+      if (existing.contains(definition.split(' ').first)) continue;
+      await db.execute('ALTER TABLE ${DatabaseSchema.sellers} ADD COLUMN $definition');
+    }
   }
 
   /// Количество записей в каждой таблице (проверка этапов 3–4).

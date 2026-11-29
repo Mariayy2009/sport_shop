@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
@@ -185,6 +186,29 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
   bool _finished = false;
   DateTime _lastShot = DateTime(2000);
 
+  /// Отсчёт перед снимком спины: продавец нажал кнопку и поворачивается.
+  int? _backCountdown;
+  Timer? _backTimer;
+
+  void _startBackCountdown() {
+    _backTimer?.cancel();
+    setState(() => _backCountdown = 5);
+    _backTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return timer.cancel();
+      final int next = (_backCountdown ?? 1) - 1;
+      if (next > 0) {
+        HapticFeedback.selectionClick();
+        setState(() => _backCountdown = next);
+      } else {
+        timer.cancel();
+        HapticFeedback.mediumImpact();
+        // Следующие 3 секунды широкий кадр — спина.
+        _scan.expectBack();
+        setState(() => _backCountdown = null);
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -239,6 +263,7 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
 
   @override
   void dispose() {
+    _backTimer?.cancel();
     _service.onScanFrame = null;
     _service.dispose();
     super.dispose();
@@ -332,6 +357,26 @@ class _ScanCaptureScreenState extends State<_ScanCaptureScreen> {
                             ),
                         ],
                       ),
+                      if (_scan.seen.contains(ScanView.front) &&
+                          !_scan.seen.contains(ScanView.back)) ...[
+                        const SizedBox(height: AppSizes.s),
+                        _backCountdown != null
+                            ? Text(
+                                'Повернитесь спиной… $_backCountdown',
+                                style: AppTextStyles.sectionTitle
+                                    .copyWith(color: AppColors.white),
+                              )
+                            : OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.white,
+                                  backgroundColor: Colors.transparent,
+                                  side: const BorderSide(color: AppColors.white),
+                                ),
+                                onPressed: _startBackCountdown,
+                                icon: const Icon(Icons.timer_outlined),
+                                label: const Text('Снять спину через 5 секунд'),
+                              ),
+                      ],
                       // Спина не ловится (тёмная одежда, тесная комната) —
                       // можно сохранить без неё: в примерке будет перёд.
                       if (_scan.front != null &&

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sport_shop/core/di/app_dependencies.dart';
 import 'package:sport_shop/core/errors/app_exception.dart';
+import 'package:sport_shop/core/utils/taxpayer_id.dart';
 import 'package:sport_shop/core/utils/validators.dart';
 import 'package:sport_shop/data/database/app_database.dart';
 import 'package:sport_shop/data/datasources/local/session_local_datasource.dart';
@@ -20,6 +21,19 @@ String withChecksum(String eleven) {
     if (Validators.hasValidChecksum('$eleven$last')) return '$eleven$last';
   }
   throw StateError('нет контрольной цифры для $eleven');
+}
+
+/// Казахстанский IBAN с верными контрольными цифрами (для тестов).
+String kzIban(String bankAndAccount16) {
+  final String moved = '${bankAndAccount16}KZ00';
+  int rest = 0;
+  for (final int code in moved.codeUnits) {
+    final String part = code >= 65 ? '${code - 55}' : String.fromCharCode(code);
+    for (final int digit in part.codeUnits) {
+      rest = (rest * 10 + digit - 48) % 97;
+    }
+  }
+  return 'KZ${(98 - rest).toString().padLeft(2, '0')}$bankAndAccount16';
 }
 
 void main() {
@@ -48,6 +62,22 @@ void main() {
     expect(Validators.iin(withChecksum('26111012345'), bin: true), contains('тип организации'));
   });
 
+  test('ИИН: дата рождения, 18+; БИН: регистрация и тип; IBAN', () {
+    final String iin = withChecksum('95031540012');
+    expect(TaxpayerId.birthDate(iin), DateTime(1995, 3, 15));
+    expect(TaxpayerId.isFemale(iin), isTrue);
+    expect(TaxpayerId.describe(iin, bin: false), contains('15.03.1995'));
+    expect(Validators.adultIin(iin), isNull);
+    // Родился в 2015 году — несовершеннолетний.
+    expect(Validators.adultIin(withChecksum('15031550012')), contains('18 лет'));
+    expect(TaxpayerId.describe(withChecksum('26114012345'), bin: true),
+        contains('юридическое лицо — резидент'));
+    final String iban = kzIban('1250000012345678');
+    expect(Validators.kzIban(iban), isNull);
+    expect(Validators.kzIban('KZ00125000001234567X'), isNotNull);
+    expect(Validators.kzIban('KZ12'), contains('18 знаков'));
+  });
+
   test('магазин SPORT — продавец; у всех товаров есть продавец', () async {
     final List<Product> all = await deps.productRepository.getProducts();
     expect(all.every((p) => p.sellerId != null), isTrue);
@@ -70,6 +100,8 @@ void main() {
       address: 'г. Астана, ул. Примерная, 1',
       agreedAt: DateTime.now(),
       rulesVersion: '1.0',
+      bankAccount: kzIban('1250000012345678'),
+      taxRegime: SellerLegal.taxRegimes[1],
     );
     await moderation.openShop(buyer.id!, 'Мария Спорт', legal);
     expect(() => moderation.openShop(buyer.id!, 'мария спорт', legal), throwsA(isA<AppException>()));

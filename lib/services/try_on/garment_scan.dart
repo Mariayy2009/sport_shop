@@ -176,38 +176,82 @@ class GarmentScan {
     return torso <= 0 ? null : width / torso;
   }
 
+  /// С какой стороны экрана левое плечо человека, когда он лицом
+  /// к камере: +1 или −1. Со спины плечи меняются местами — так спина
+  /// узнаётся надёжнее, чем по лицу.
+  int? _frontSide;
+
+  /// Когда впервые увидели бок после переда.
+  DateTime? _sideAt;
+
+  /// Ручной режим: до этого момента любой широкий кадр — спина
+  /// (продавец нажал «Снять спину» и повернулся).
+  DateTime? _backUntil;
+
+  /// Продавец нажал «Снять спину»: следующие [window] широкие кадры
+  /// считаются спиной.
+  void expectBack({DateTime? now, Duration window = const Duration(seconds: 3)}) {
+    _backUntil = (now ?? DateTime.now()).add(window);
+  }
+
   /// Какой стороной человек к камере. null — не понять (нет корпуса).
-  ScanView? viewOf(BodyPose pose) {
+  ScanView? viewOf(BodyPose pose, {DateTime? now}) {
     final double? ratio = shoulderRatio(pose);
     if (ratio == null) return null;
+    final DateTime time = now ?? DateTime.now();
     _widest = math.max(_widest, ratio);
     final double nose = pose.joints[BodyJoint.nose]?.confidence ?? 0;
-    // Со спины камера часто «додумывает» лицо с уверенностью 0,7–0,9,
-    // поэтому после поворота боком широкий вид считается спиной, если
-    // лицо не видно совсем отчётливо. Порядок поворота: перёд → бок →
-    // спина → другой бок.
-    final bool faceVisible = _sawSideAfterFront ? nose > 0.97 : nose > 0.6;
-    if (ratio < _widest * 0.55 || ratio < 0.35) {
+    final BodyPoint ls = pose[BodyJoint.leftShoulder]!, rs = pose[BodyJoint.rightShoulder]!;
+    final int side = ls.x >= rs.x ? 1 : -1;
+    final bool narrow = ratio < _widest * 0.55 || ratio < 0.35;
+
+    // Ручной режим «Снять спину».
+    final DateTime? until = _backUntil;
+    if (until != null) {
+      if (time.isAfter(until)) {
+        _backUntil = null;
+      } else if (!narrow) {
+        return ScanView.back;
+      }
+    }
+    if (narrow) {
       return _sawSideAfterFront && seen.contains(ScanView.back)
           ? ScanView.sideB
           : ScanView.sideA;
     }
+    // Плечи поменялись местами относительно переда — человек спиной.
+    final bool swapped = _frontSide != null && side != _frontSide;
+    // Со спины камера часто «додумывает» лицо с уверенностью 0,7–0,9,
+    // а плечи видит уже, чем спереди. Поэтому после поворота боком
+    // (и спустя секунду) широкий вид — спина, если лицо не видно
+    // совсем отчётливо. Порядок поворота: перёд → бок → спина → бок.
+    final bool afterSide = _sawSideAfterFront &&
+        _sideAt != null &&
+        time.difference(_sideAt!) > const Duration(milliseconds: 1200);
+    if (afterSide && (swapped || nose <= 0.97) && ratio > _widest * 0.62) {
+      return ScanView.back;
+    }
     // Спереди и сзади плечи не уже ~0,6 высоты корпуса — иначе это
     // поворот, а не «лицом к камере».
     if (ratio > _widest * 0.8 && ratio >= 0.6) {
-      return faceVisible ? ScanView.front : ScanView.back;
+      if (nose > 0.6 && !swapped) {
+        _frontSide ??= side;
+        return ScanView.front;
+      }
+      return seen.contains(ScanView.front) ? ScanView.back : null;
     }
     return null;
   }
 
-  /// Новый кадр. [takeShot] — вызвать, если кадр лучше прежнего
-  /// с этой стороны (вырезание — дорогая операция).
-  ScanView? addPose(BodyPose pose) {
-    final ScanView? view = viewOf(pose);
+  /// Новый кадр. Возвращает, какой стороной человек к камере.
+  ScanView? addPose(BodyPose pose, {DateTime? now}) {
+    final ScanView? view = viewOf(pose, now: now);
     if (view == null) return null;
-    if (view == ScanView.sideA && seen.contains(ScanView.front)) {
+    if (view == ScanView.sideA && seen.contains(ScanView.front) && !_sawSideAfterFront) {
       _sawSideAfterFront = true;
+      _sideAt = now ?? DateTime.now();
     }
+    if (view == ScanView.back) _backUntil = null;
     // Бок засчитываем только после переда: так видно, что человек
     // действительно поворачивается, а не просто стоит.
     if (view == ScanView.front || seen.contains(ScanView.front)) seen.add(view);

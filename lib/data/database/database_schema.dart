@@ -50,7 +50,8 @@ class DatabaseSchema {
   /// v19: текст на фото товара (products.photo_text) для автопроверки.
   /// v20: магазин SPORT — продавец со своим аккаунтом (sport@sport.kz);
   ///      данные продавца для проверки, сертификаты, обращения в полицию.
-  static const int version = 20;
+  /// v21: банковский счёт (IBAN), налоговый режим, директор ТОО и его ИИН.
+  static const int version = 21;
 
   // Имена таблиц
   static const String sports = 'sports';
@@ -138,7 +139,11 @@ class DatabaseSchema {
       legal_phone TEXT,
       legal_address TEXT,
       agreed_at TEXT,
-      rules_version TEXT''';
+      rules_version TEXT,
+      bank_account TEXT,
+      tax_regime TEXT,
+      director_name TEXT,
+      director_iin TEXT''';
 
   /// Материалы, подготовленные администратором для правоохранительных
   /// органов: кто, когда, по какому продавцу и товару.

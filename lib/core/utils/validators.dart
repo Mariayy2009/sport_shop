@@ -1,6 +1,8 @@
 /// Правила проверки полей ввода.
 /// Каждый метод возвращает текст ошибки или null, если всё верно —
 /// это формат, который ожидает TextFormField.validator.
+import 'taxpayer_id.dart';
+
 class Validators {
   Validators._();
 
@@ -142,5 +144,26 @@ class Validators {
     int control = sum(const [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     if (control == 10) control = sum(const [3, 4, 5, 6, 7, 8, 9, 10, 11, 1, 2]);
     return control != 10 && control == d[11];
+  }
+
+  /// ИИН продавца или директора: верный номер и 18 лет и старше.
+  static String? adultIin(String? value) {
+    final String? base = iin(value, bin: false);
+    if (base != null) return base;
+    final int? years = TaxpayerId.age(value!.trim());
+    if (years == null) return 'Неверный ИИН: такой даты рождения нет';
+    if (years < 18) return 'Продавать на площадке можно с 18 лет';
+    return null;
+  }
+
+  /// Расчётный счёт в формате IBAN Казахстана (KZ + 18 знаков).
+  static String? kzIban(String? value) {
+    final String text = (value ?? '').replaceAll(' ', '');
+    if (text.isEmpty) return 'Укажите расчётный счёт (IBAN)';
+    if (!text.toUpperCase().startsWith('KZ') || text.length != 20) {
+      return 'IBAN Казахстана: KZ и ещё 18 знаков';
+    }
+    if (!TaxpayerId.isValidKzIban(text)) return 'Неверный IBAN: не сходится контрольное число';
+    return null;
   }
 }

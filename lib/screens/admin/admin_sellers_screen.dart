@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
@@ -6,6 +7,7 @@ import '../../core/constants/app_sizes.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/taxpayer_id.dart';
 import '../../data/repositories/moderation_repository.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
@@ -158,8 +160,26 @@ class _AdminSellersScreenState extends State<AdminSellersScreen> {
           else ...[
             Text('${legal.legalForm}, ${legal.isBin ? 'БИН' : 'ИИН'} ${legal.iin}', style: AppTextStyles.body),
             Text(legal.legalName ?? '', style: AppTextStyles.body),
+            Text(TaxpayerId.describe(legal.iin ?? '', bin: legal.isBin), style: AppTextStyles.caption),
+            if (legal.isBin)
+              Text('Руководитель: ${legal.directorName}, ИИН ${legal.directorIin}',
+                  style: AppTextStyles.bodySecondary),
             Text('${legal.phone} · ${seller.email}', style: AppTextStyles.bodySecondary),
             Text(legal.address ?? '', style: AppTextStyles.bodySecondary),
+            Text('Счёт ${legal.bankAccount} · ${legal.taxRegime}', style: AppTextStyles.bodySecondary),
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: legal.iin ?? ''));
+                if (!context.mounted) return;
+                AppMessages.showInfo(
+                  context,
+                  '${legal.isBin ? 'БИН' : 'ИИН'} скопирован. Проверьте статус '
+                  'налогоплательщика на ${TaxpayerId.kgdPortal}',
+                );
+              },
+              icon: const Icon(Icons.fact_check_outlined, size: 18),
+              label: const Text('Проверить в КГД'),
+            ),
             Text(
               'Правила (ред. ${legal.rulesVersion}) приняты ${Formatters.date(legal.agreedAt!)}',
               style: AppTextStyles.caption,
