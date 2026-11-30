@@ -25,7 +25,8 @@ void main() {
             statement == DatabaseSchema.createReturns ||
             statement == DatabaseSchema.createComplaints ||
             statement == DatabaseSchema.createAdminActions ||
-            statement == DatabaseSchema.createBonuses) {
+            statement == DatabaseSchema.createBonuses ||
+            statement == DatabaseSchema.createSellerBlacklist) {
           continue;
         }
         await db.execute(statement
@@ -42,6 +43,10 @@ void main() {
             .replaceAll('photo_text TEXT,', '')
             .replaceAll('certificate TEXT,', '')
             .replaceAll('nutrition TEXT,', '')
+            .replaceAll('old_price REAL,', '')
+            .replaceAll('decision TEXT,', '')
+            .replaceAll('decided_at TEXT,', '')
+            .replaceAll('decided_by INTEGER,', '')
             .replaceAll('seller_reply TEXT,', '')
             .replaceAll('seller_reply_at TEXT,', '')
             .replaceAll('saved_city TEXT,', '')

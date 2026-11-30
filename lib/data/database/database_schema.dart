@@ -56,7 +56,9 @@ class DatabaseSchema {
   ///      на отзыв, пищевая ценность спортпита, город доставки.
   /// v23: бонусы за отзывы (bonuses), списание бонусов в заказе,
   ///      сохранённый адрес доставки покупателя.
-  static const int version = 23;
+  /// v24: скидки (products.old_price), решение модератора по товару
+  ///      (decision, decided_at, decided_by), чёрный список продавцов.
+  static const int version = 24;
 
   // Имена таблиц
   static const String sports = 'sports';
@@ -84,6 +86,7 @@ class DatabaseSchema {
   static const String complaints = 'complaints';
   static const String adminActions = 'admin_actions';
   static const String bonuses = 'bonuses';
+  static const String sellerBlacklist = 'seller_blacklist';
 
   /// Порядок создания: сначала таблицы, на которые ссылаются внешние ключи.
   static const List<String> tablesInCreateOrder = [
@@ -112,6 +115,7 @@ class DatabaseSchema {
     complaints,
     adminActions,
     bonuses,
+    sellerBlacklist,
   ];
 
   /// Таблицы прежних версий: удаляются при обновлении схемы.
@@ -206,6 +210,21 @@ class DatabaseSchema {
       order_id INTEGER,
       created_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES $users(id) ON DELETE CASCADE
+    )
+    ''';
+
+  /// Чёрный список: продавец выставил явную запрещёнку — магазин закрыт
+  /// без апелляции, открыть новый с тем же email или ИИН/БИН нельзя.
+  static const String createSellerBlacklist = '''
+    CREATE TABLE $sellerBlacklist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      email TEXT COLLATE NOCASE,
+      iin TEXT,
+      shop_name TEXT,
+      reason TEXT NOT NULL,
+      admin_id INTEGER,
+      created_at TEXT NOT NULL
     )
     ''';
 
@@ -395,6 +414,10 @@ class DatabaseSchema {
       photo_text TEXT,
       certificate TEXT,
       nutrition TEXT,
+      old_price REAL,
+      decision TEXT,
+      decided_at TEXT,
+      decided_by INTEGER,
       FOREIGN KEY (category_id) REFERENCES $categories(id) ON DELETE RESTRICT,
       FOREIGN KEY (sport_id) REFERENCES $sports(id) ON DELETE RESTRICT
     )
@@ -533,6 +556,7 @@ class DatabaseSchema {
     createComplaints,
     createAdminActions,
     createBonuses,
+    createSellerBlacklist,
     // Индексы для частых выборок: каталог, подбор, история заказов
     'CREATE INDEX idx_products_sport ON $products(sport_id)',
     'CREATE INDEX idx_products_category ON $products(category_id)',

@@ -6,7 +6,6 @@ import '../core/constants/app_sizes.dart';
 import '../core/routes/app_routes.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/utils/cart_actions.dart';
-import '../core/utils/formatters.dart';
 import '../core/utils/product_actions.dart';
 import '../models/item_options.dart';
 import '../models/product.dart';
@@ -17,6 +16,7 @@ import 'app_card.dart';
 import 'low_stock_chip.dart';
 import 'product_image.dart';
 import 'rating_badge.dart';
+import 'price_tag.dart';
 
 /// Карточка товара для сетки каталога и избранного:
 /// фото, избранное и сравнение поверх фото, рейтинг, цена, «в корзину».
@@ -61,6 +61,11 @@ class ProductGridCard extends StatelessWidget {
                   left: AppSizes.xs,
                   bottom: AppSizes.xs,
                   child: LowStockChip(product: product),
+                ),
+                Positioned(
+                  top: AppSizes.xs,
+                  left: AppSizes.xs,
+                  child: DiscountBadge(product: product),
                 ),
                 Positioned(
                   top: AppSizes.xs,
@@ -139,10 +144,7 @@ class ProductGridCard extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    Formatters.price(product.price),
-                    style: AppTextStyles.price,
-                  ),
+                  child: PriceTag(product: product),
                 ),
               ),
               const SizedBox(width: AppSizes.xs),

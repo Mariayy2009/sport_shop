@@ -39,6 +39,7 @@ import '../../widgets/rating_badge.dart';
 import '../../widgets/size_chart_sheet.dart';
 import '../../widgets/size_selector.dart';
 import '../../widgets/what_else_section.dart';
+import '../../widgets/price_tag.dart';
 
 /// Карточка товара: фото, цена, совет по размеру, характеристики,
 /// избранное, сравнение и примерка.
@@ -276,7 +277,7 @@ class _ProductScreenState extends State<ProductScreen> {
           ),
         ),
         const SizedBox(height: AppSizes.xs),
-        Text(Formatters.price(product.price), style: AppTextStyles.priceLarge),
+        PriceTag(product: product, large: true),
         const SizedBox(height: AppSizes.xs),
         Text(
           !product.isAvailable

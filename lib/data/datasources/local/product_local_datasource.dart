@@ -155,7 +155,18 @@ class ProductLocalDataSource {
     final double? oldPrice =
         before.isEmpty ? null : (before.first['price']! as num).toDouble();
     if (oldPrice != null && product.price < oldPrice && !product.isBlocked) {
+      // Цена снизилась, а «цену до скидки» продавец не указал — ставим
+      // прежнюю: покупатель видит зачёркнутую цену и процент скидки.
+      if (product.oldPrice == null) {
+        await db.update(DatabaseSchema.products, {'old_price': oldPrice},
+            where: 'id = ?', whereArgs: [product.id]);
+      }
       await notifyPriceDrop(db, product, oldPrice);
+    }
+    // Цена выросла до прежней или выше — скидки больше нет.
+    if (product.oldPrice != null && product.price >= product.oldPrice!) {
+      await db.update(DatabaseSchema.products, {'old_price': null},
+          where: 'id = ?', whereArgs: [product.id]);
     }
   }
 

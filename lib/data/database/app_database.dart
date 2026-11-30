@@ -182,6 +182,17 @@ class AppDatabase {
         }
         await db.execute(DatabaseSchema.createBonuses);
       }
+      if (oldVersion < 24) {
+        for (final String column in [
+          'old_price REAL',
+          'decision TEXT',
+          'decided_at TEXT',
+          'decided_by INTEGER',
+        ]) {
+          await db.execute('ALTER TABLE ${DatabaseSchema.products} ADD COLUMN $column');
+        }
+        await db.execute(DatabaseSchema.createSellerBlacklist);
+      }
       return;
     }
     for (final String table in DatabaseSchema.tablesInDropOrder) {

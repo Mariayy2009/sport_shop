@@ -124,6 +124,7 @@ class DemoDataService {
       ]) {
         await txn.delete(table, where: 'seller_id IN ($s)');
       }
+      await txn.delete(DatabaseSchema.sellerBlacklist, where: 'user_id IN ($s)');
       await txn.delete(DatabaseSchema.sellers, where: 'user_id IN ($s)');
       await txn.delete(DatabaseSchema.users, where: 'id IN ($s)');
       // Журнал: записи о демо-магазинах и демо-товарах.
@@ -196,6 +197,7 @@ class DemoDataService {
           flavors: ['Шоколад', 'Ваниль']),
       certificate: cert,
       price: 14990,
+      oldPrice: 17990,
       categoryId: 0,
       sportId: 0,
       stock: 30,
@@ -320,7 +322,7 @@ class DemoDataService {
     final Order mariaDelivered = await order(
         maria, [pWhey, pTee], OrderStatus.delivered,
         city: 'Астана', daysAgo: 3);
-    await order(ivan, [pBottle], OrderStatus.delivered,
+    final Order ivanDelivered = await order(ivan, [pBottle], OrderStatus.delivered,
         city: 'Алматы', daysAgo: 5);
     await order(ivan, [pGainer], OrderStatus.inTransit, city: 'Шымкент');
     await order(maria, [pShorts], OrderStatus.newOrder, city: 'Караганда');
@@ -358,6 +360,18 @@ class DemoDataService {
       comment: 'Маломерит, нужен размер L',
     );
 
+    // Возврат Ивана одобрен — в статистике Health Store выручка за вычетом.
+    await afterSale.requestReturn(
+      orderId: ivanDelivered.id!,
+      productId: pBottle.id!,
+      userId: ivan,
+      exchange: false,
+      reason: ReturnReason.changedMind,
+    );
+    final ReturnRequest ivanReturn = (await afterSale.returnsForSeller(good))
+        .firstWhere((r) => r.userId == ivan);
+    await afterSale.resolveReturn(ivanReturn.id, approve: true);
+
     // 7. Две жалобы на футболку — товар в «Проверке».
     await afterSale.complain(
         productId: pTee.id!,
@@ -381,6 +395,8 @@ class DemoDataService {
       'магазины «$goodShop» ($goodEmail) и «$badShop» ($badEmail), пароль $password',
       '4 заказа: доставлены, в пути, новый — Астана, Алматы, Шымкент, Караганда',
       'Мария: отзыв +150 бонусов, ответ продавца, заявка на обмен футболки',
+      'Иван вернул бутылку — в статистике Health Store выручка за вычетом возврата',
+      'скидки: протеин −17% (зачёркнутая цена), шорты подешевели',
       'в «Проверке» (видны в каталоге): гейнер — калории не сходятся, футболка — 2 жалобы',
       'скрыты автопроверкой: «$suspiciousName», «$slangProtein», бутылка (отзыв о закладке)',
       '«$badShop» заморожен, апелляция ждёт ответа',
@@ -406,5 +422,6 @@ extension on Product {
         certificate: certificate,
         nutrition: nutrition,
         sellerId: sellerId,
+        oldPrice: oldPrice,
       );
 }

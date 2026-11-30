@@ -75,6 +75,37 @@ class _AdminSellersScreenState extends State<AdminSellersScreen> {
     _reload();
   }
 
+  Future<void> _blacklist(SellerSummary seller) async {
+    final ModerationRepository moderation = context.read<ModerationRepository>();
+    if (seller.blacklisted) {
+      final bool sure = await AppMessages.showConfirmDialog(
+        context,
+        title: 'Убрать «${seller.shopName}» из чёрного списка?',
+        message: 'Магазин останется удалённым, но продавец сможет подать апелляцию.',
+        confirmText: 'Убрать',
+      );
+      if (!sure) return;
+      await moderation.removeFromBlacklist(seller.userId);
+      _reload();
+      return;
+    }
+    final String? reason = await TextInputSheet.show(
+      context,
+      title: 'Чёрный список: «${seller.shopName}»',
+      subtitle: 'Только за явную запрещёнку: наркотики, оружие, допинг, '
+          'мошенничество. Все товары снимаются, магазин закрывается без '
+          'апелляции, новый магазин с тем же email или ИИН/БИН не открыть.',
+      hint: 'Причина, например: продавал сибутрамин под видом БАДа',
+      buttonText: 'В чёрный список',
+      maxLength: 300,
+    );
+    if (reason == null || reason.trim().isEmpty || !mounted) return;
+    await moderation.blacklistSeller(seller.userId, reason.trim());
+    if (!mounted) return;
+    AppMessages.showSuccess(context, '«${seller.shopName}» в чёрном списке');
+    _reload();
+  }
+
   Future<void> _restore(SellerSummary seller) async {
     final ModerationRepository moderation = context.read<ModerationRepository>();
     final bool sure = await AppMessages.showConfirmDialog(
@@ -275,6 +306,7 @@ class _AdminSellersScreenState extends State<AdminSellersScreen> {
                   onDelete: () => _delete(seller),
                   onRestore: () => _restore(seller),
                   onLaw: () => LawReportSheet.show(context, sellerId: seller.userId),
+                  onBlacklist: () => _blacklist(seller),
                 ),
               ),
           ],
@@ -293,9 +325,11 @@ class _SellerCard extends StatelessWidget {
     required this.onDelete,
     required this.onRestore,
     required this.onLaw,
+    required this.onBlacklist,
   });
 
   final VoidCallback onLaw;
+  final VoidCallback onBlacklist;
   final SellerSummary seller;
   final VoidCallback onHistory;
   final VoidCallback onWarn;
@@ -324,7 +358,7 @@ class _SellerCard extends StatelessWidget {
                 child: Text(seller.shopName, style: AppTextStyles.sectionTitle),
               ),
               Text(
-                seller.status.label,
+                seller.blacklisted ? 'Чёрный список' : seller.status.label,
                 style: AppTextStyles.caption.copyWith(
                   color: statusColor,
                   fontWeight: FontWeight.w700,
@@ -376,7 +410,7 @@ class _SellerCard extends StatelessWidget {
                   icon: const Icon(Icons.ac_unit, size: 18),
                   label: const Text('Заморозить'),
                 ),
-              ] else
+              ] else if (!seller.blacklisted)
                 TextButton.icon(
                   onPressed: onRestore,
                   icon: const Icon(Icons.restore, size: 18),
@@ -388,6 +422,13 @@ class _SellerCard extends StatelessWidget {
                 onPressed: onLaw,
                 icon: const Icon(Icons.local_police_outlined, size: 18),
                 label: const Text('Материалы для полиции'),
+              ),
+              TextButton.icon(
+                onPressed: onBlacklist,
+                style: TextButton.styleFrom(
+                    foregroundColor: seller.blacklisted ? null : AppColors.error),
+                icon: const Icon(Icons.gpp_bad_outlined, size: 18),
+                label: Text(seller.blacklisted ? 'Убрать из чёрного списка' : 'В чёрный список'),
               ),
               if (seller.status != SellerStatus.deleted)
                 TextButton.icon(

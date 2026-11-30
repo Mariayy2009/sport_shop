@@ -309,6 +309,15 @@ class LocalAfterSaleRepository implements AfterSaleRepository {
       where: 'id = ?',
       whereArgs: [returnId],
     );
+    // Товар без брака возвращается на склад — его можно продать снова.
+    if (approve && !request.exchange && request.reason != ReturnReason.defect.label) {
+      await db.rawUpdate(
+        'UPDATE ${DatabaseSchema.products} SET stock = stock + '
+        '(SELECT COALESCE(SUM(quantity), 0) FROM ${DatabaseSchema.orderItems} '
+        ' WHERE order_id = ? AND product_id = ?) WHERE id = ?',
+        [request.orderId, request.productId, request.productId],
+      );
+    }
     await LocalNotificationRepository.push(
       db,
       userId: request.userId,

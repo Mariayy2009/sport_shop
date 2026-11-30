@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import '../core/constants/app_colors.dart';
 import '../core/constants/app_sizes.dart';
 import '../core/theme/app_text_styles.dart';
-import '../core/utils/formatters.dart';
 import '../models/product.dart';
 import 'app_card.dart';
 import 'low_stock_chip.dart';
 import 'product_image.dart';
+import 'price_tag.dart';
 
 /// Компактная вертикальная карточка для горизонтальных лент
 /// («Что ещё купить?», «С этим товаром покупают»).
@@ -76,8 +76,8 @@ class ProductCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    Formatters.price(product.price),
+                  child: PriceTag(
+                    product: product,
                     style: AppTextStyles.price.copyWith(fontSize: 13),
                   ),
                 ),

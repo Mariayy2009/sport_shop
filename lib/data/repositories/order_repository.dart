@@ -41,7 +41,27 @@ class SellerStats {
     this.topProduct,
     this.topSold = 0,
     this.top = const [],
+    this.returned = 0,
+    this.refunded = 0,
+    this.monthRefunded = 0,
+    this.exchanged = 0,
+    this.pendingReturns = 0,
   });
+
+  /// Возвраты с возвратом денег (одобренные): штук и сумма.
+  /// Уже вычтены из [revenue] и [monthRevenue] — это чистая выручка.
+  final int returned;
+  final double refunded;
+  final double monthRefunded;
+
+  /// Одобренные обмены — выручку не меняют.
+  final int exchanged;
+
+  /// Заявки, которые продавец ещё не рассмотрел.
+  final int pendingReturns;
+
+  /// Выручка до возвратов.
+  double get grossRevenue => revenue + refunded;
 
   /// Заказов, в которых есть товары продавца.
   final int orders;

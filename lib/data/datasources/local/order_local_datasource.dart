@@ -166,12 +166,40 @@ class OrderLocalDataSource {
       '$from GROUP BY p.id ORDER BY sold DESC, revenue DESC LIMIT 5',
       [sellerId],
     );
+    // Возвраты: деньги за одобренный возврат вычитаются из выручки;
+    // месяц считается по дате решения.
+    Future<Map<String, Object?>> returns(String extra, List<Object?> args) async =>
+        (await db.rawQuery(
+          'SELECT COUNT(*) AS n, COALESCE(SUM(oi.quantity), 0) AS qty, '
+          'COALESCE(SUM(oi.quantity * oi.price), 0) AS sum '
+          'FROM ${DatabaseSchema.returns} r '
+          'JOIN ${DatabaseSchema.orderItems} oi '
+          '  ON oi.order_id = r.order_id AND oi.product_id = r.product_id '
+          'JOIN ${DatabaseSchema.products} p ON p.id = r.product_id '
+          'WHERE p.seller_id = ? $extra',
+          [sellerId, ...args],
+        ))
+            .first;
+    final Map<String, Object?> refunds =
+        await returns("AND r.status = 'approved' AND r.kind = 'return'", []);
+    final Map<String, Object?> monthRefunds = await returns(
+        "AND r.status = 'approved' AND r.kind = 'return' AND r.resolved_at >= ?", [monthStart]);
+    final Map<String, Object?> exchanges =
+        await returns("AND r.status = 'approved' AND r.kind = 'exchange'", []);
+    final Map<String, Object?> pending = await returns("AND r.status = 'pending'", []);
+    final double refunded = (refunds['sum']! as num).toDouble();
+    final double monthRefunded = (monthRefunds['sum']! as num).toDouble();
     return SellerStats(
       orders: all['orders']! as int,
-      sold: (all['sold']! as num).toInt(),
-      revenue: (all['revenue']! as num).toDouble(),
-      monthSold: (month['sold']! as num).toInt(),
-      monthRevenue: (month['revenue']! as num).toDouble(),
+      sold: (all['sold']! as num).toInt() - (refunds['qty']! as num).toInt(),
+      revenue: (all['revenue']! as num).toDouble() - refunded,
+      monthSold: (month['sold']! as num).toInt() - (monthRefunds['qty']! as num).toInt(),
+      monthRevenue: (month['revenue']! as num).toDouble() - monthRefunded,
+      returned: (refunds['qty']! as num).toInt(),
+      refunded: refunded,
+      monthRefunded: monthRefunded,
+      exchanged: exchanges['n']! as int,
+      pendingReturns: pending['n']! as int,
       topProduct: top.isEmpty ? null : top.first['name'] as String?,
       topSold: top.isEmpty ? 0 : (top.first['sold']! as num).toInt(),
       top: [

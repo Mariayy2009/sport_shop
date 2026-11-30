@@ -36,7 +36,29 @@ class Product {
     this.photoText,
     this.certificate,
     this.nutrition,
+    this.oldPrice,
+    this.decision,
+    this.decidedAt,
+    this.decidedBy,
   });
+
+  /// Цена до скидки — показывается зачёркнутой. null — скидки нет.
+  final double? oldPrice;
+
+  /// Скидка в процентах (0 — нет).
+  int get discountPercent => oldPrice == null || oldPrice! <= price
+      ? 0
+      : ((1 - price / oldPrice!) * 100).round();
+
+  bool get hasDiscount => discountPercent > 0;
+
+  /// Последнее решение модератора: approved — «всё в порядке»,
+  /// blocked — снят с продажи, unblocked — возвращён.
+  final String? decision;
+  final DateTime? decidedAt;
+
+  /// Имя администратора, который решил (JOIN).
+  final String? decidedBy;
 
   /// Пищевая ценность спортпита: белки, углеводы, жиры, калории, вкусы.
   final NutritionFacts? nutrition;
@@ -213,6 +235,10 @@ class Product {
       photoText: map['photo_text'] as String?,
       certificate: map['certificate'] as String?,
       nutrition: NutritionFacts.tryParse(map['nutrition'] as String?),
+      oldPrice: (map['old_price'] as num?)?.toDouble(),
+      decision: map['decision'] as String?,
+      decidedAt: DateTime.tryParse((map['decided_at'] as String?) ?? ''),
+      decidedBy: map['decided_by_name'] as String?,
       blockReason: map['block_reason'] as String?,
     );
   }
@@ -239,6 +265,7 @@ class Product {
       'photo_text': photoText,
       'certificate': certificate,
       'nutrition': nutrition?.toJson(),
+      'old_price': oldPrice,
       'rating': rating,
       'seller_id': sellerId,
       'status': isBlocked ? 'blocked' : 'active',
@@ -307,6 +334,8 @@ class Product {
     double? rating,
     String? categoryName,
     String? sportName,
+    double? oldPrice,
+    bool clearOldPrice = false,
   }) {
     return Product(
       id: id ?? this.id,
@@ -335,6 +364,10 @@ class Product {
       certificate: certificate,
       photoText: photoText,
       nutrition: nutrition,
+      oldPrice: clearOldPrice ? null : oldPrice ?? this.oldPrice,
+      moderation: moderation,
+      risk: risk,
+      sellerInactive: sellerInactive,
     );
   }
 

@@ -46,6 +46,9 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
   late final TextEditingController _description;
   late final TextEditingController _price;
   late final TextEditingController _stock;
+
+  /// Цена до скидки — пусто, если скидки нет.
+  late final TextEditingController _oldPrice;
   late final TextEditingController _sizes;
   late final TextEditingController _brand;
   late final TextEditingController _material;
@@ -77,6 +80,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
       text: product == null ? '' : product.price.round().toString(),
     );
     _stock = TextEditingController(text: product?.stock.toString() ?? '');
+    _oldPrice = TextEditingController(text: product?.oldPrice?.round().toString() ?? '');
     _sizes = TextEditingController(text: product?.size ?? '');
     // Новый товар продавца — сразу с названием его магазина.
     _brand = TextEditingController(
@@ -113,6 +117,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
       _description,
       _price,
       _stock,
+      _oldPrice,
       _sizes,
       _brand,
       _material,
@@ -282,6 +287,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
       sportId: _sportId!,
       size: sizes.isEmpty ? null : sizes,
       stock: int.parse(_stock.text.trim()),
+      oldPrice: double.tryParse(_oldPrice.text.trim()),
       imageUrl: _imageUrl,
       // Дополнительные фото в форме не редактируются — сохраняем как были.
       gallery: widget.product?.gallery ?? const [],
@@ -478,6 +484,26 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: AppSizes.m),
+            AppTextField(
+              label: 'Цена до скидки, ₸ (необязательно)',
+              hint: 'Покупатель увидит её зачёркнутой и процент скидки',
+              controller: _oldPrice,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 8,
+              validator: (value) {
+                final double? old = double.tryParse((value ?? '').trim());
+                if (old == null) return null;
+                final double? price = double.tryParse(_price.text.trim());
+                if (price != null && old <= price) {
+                  return 'Должна быть больше текущей цены';
+                }
+                // Скидка больше 90% — похоже на обман покупателей.
+                if (price != null && price < old * 0.1) return 'Скидка не больше 90%';
+                return null;
+              },
             ),
             const SizedBox(height: AppSizes.m),
             AppDropdownField<int>(

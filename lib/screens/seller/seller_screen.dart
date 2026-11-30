@@ -312,7 +312,9 @@ class _StatsTabState extends State<_StatsTab> {
                     child: _StatTile(
                       title: 'Выручка за месяц',
                       value: Formatters.price(stats.monthRevenue),
-                      caption: '${stats.monthSold} шт.',
+                      caption: stats.monthRefunded > 0
+                          ? '${stats.monthSold} шт. · возвраты −${Formatters.price(stats.monthRefunded)}'
+                          : '${stats.monthSold} шт.',
                     ),
                   ),
                   const SizedBox(width: AppSizes.s),
@@ -324,6 +326,33 @@ class _StatsTabState extends State<_StatsTab> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: AppSizes.m),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Возвраты и обмены', style: AppTextStyles.sectionTitle),
+                    const SizedBox(height: AppSizes.xs),
+                    _StatRow('Продано до возвратов', Formatters.price(stats.grossRevenue)),
+                    _StatRow(
+                      'Возвращено покупателям',
+                      stats.refunded > 0
+                          ? '−${Formatters.price(stats.refunded)} · ${stats.returned} шт.'
+                          : 'нет',
+                    ),
+                    _StatRow('Обмены', stats.exchanged == 0 ? 'нет' : '${stats.exchanged}'),
+                    if (stats.pendingReturns > 0)
+                      _StatRow('Ждут вашего решения', '${stats.pendingReturns}',
+                          color: AppColors.error),
+                    const SizedBox(height: AppSizes.xs),
+                    const Text(
+                      'Выручка выше — чистая: деньги за одобренные возвраты уже '
+                      'вычтены. Обмен выручку не меняет.',
+                      style: AppTextStyles.caption,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: AppSizes.m),
               AppCard(
@@ -366,6 +395,28 @@ class _StatsTabState extends State<_StatsTab> {
           ),
         );
       },
+    );
+  }
+}
+
+class _StatRow extends StatelessWidget {
+  const _StatRow(this.label, this.value, {this.color});
+
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: AppTextStyles.bodySecondary)),
+          Text(value,
+              style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600, color: color)),
+        ],
+      ),
     );
   }
 }
@@ -915,6 +966,8 @@ class _SellerStatusPanelState extends State<SellerStatusPanel> {
   @override
   Widget build(BuildContext context) {
     final bool deleted = widget.badges.status == SellerStatus.deleted;
+    final bool banned = deleted &&
+        (widget.badges.statusReason?.startsWith(ModerationRepository.blacklistPrefix) ?? false);
     return Container(
       padding: const EdgeInsets.all(AppSizes.m),
       decoration: BoxDecoration(
@@ -937,9 +990,11 @@ class _SellerStatusPanelState extends State<SellerStatusPanel> {
                   const SizedBox(width: AppSizes.s),
                   Expanded(
                     child: Text(
-                      deleted
-                          ? 'Магазин удалён администратором'
-                          : 'Магазин заморожен',
+                      banned
+                          ? 'Магазин закрыт навсегда (чёрный список)'
+                          : deleted
+                              ? 'Магазин удалён администратором'
+                              : 'Магазин заморожен',
                       style: AppTextStyles.body
                           .copyWith(fontWeight: FontWeight.w700),
                     ),
@@ -959,7 +1014,13 @@ class _SellerStatusPanelState extends State<SellerStatusPanel> {
                 style: AppTextStyles.caption,
               ),
               const SizedBox(height: AppSizes.s),
-              if (pending)
+              if (banned)
+                const Text(
+                  'За продажу запрещённых товаров площадка закрывает магазин без '
+                  'апелляции. Открыть новый с теми же данными нельзя.',
+                  style: AppTextStyles.bodySecondary,
+                )
+              else if (pending)
                 const Text(
                   'Апелляция на рассмотрении — ответ придёт в «Уведомления»',
                   style: AppTextStyles.bodySecondary,

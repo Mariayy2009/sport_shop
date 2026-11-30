@@ -117,12 +117,39 @@ class _ReviewTab extends StatefulWidget {
 }
 
 class _ReviewTabState extends State<_ReviewTab> {
-  late Future<List<Product>> _future = _load();
+  late Future<(List<Product>, List<Product>)> _future = _load();
   bool _scanning = false;
 
-  Future<List<Product>> _load() => context.read<ModerationRepository>().reviewQueue();
+  /// false — «Ждут решения», true — «Проверено».
+  bool _showDone = false;
+
+  Future<(List<Product>, List<Product>)> _load() async {
+    final ModerationRepository moderation = context.read<ModerationRepository>();
+    return (await moderation.reviewQueue(), await moderation.reviewedProducts());
+  }
 
   void _reload() => setState(() => _future = _load());
+
+  Future<void> _blacklist(Product product) async {
+    final ModerationRepository moderation = context.read<ModerationRepository>();
+    final ProductState catalog = context.read<ProductState>();
+    final bool sure = await AppMessages.showConfirmDialog(
+      context,
+      title: 'Чёрный список: «${product.sellerTitle}»',
+      message: 'Для явной запрещёнки (наркотики, оружие, допинг). Все товары '
+          'магазина снимаются, магазин закрывается без апелляции, открыть '
+          'новый с тем же email или ИИН/БИН будет нельзя.',
+      confirmText: 'В чёрный список',
+      isDestructive: true,
+    );
+    if (!sure || !mounted) return;
+    await moderation.blacklistSeller(product.sellerId!,
+        'Запрещённый товар «${product.name}»: ${product.risk.map((r) => r.label).join(', ')}');
+    if (!mounted) return;
+    AppMessages.showSuccess(context, 'Магазин «${product.sellerTitle}» в чёрном списке');
+    _reload();
+    unawaited(catalog.loadProducts());
+  }
 
   Future<void> _rescan() async {
     final ModerationRepository moderation = context.read<ModerationRepository>();
@@ -173,10 +200,11 @@ class _ReviewTabState extends State<_ReviewTab> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Product>>(
+    return FutureBuilder<(List<Product>, List<Product>)>(
       future: _future,
       builder: (context, snapshot) {
-        final List<Product> queue = snapshot.data ?? const [];
+        final (List<Product> queue, List<Product> done) =
+            snapshot.data ?? (const <Product>[], const <Product>[]);
         return ListView(
           padding: const EdgeInsets.all(AppSizes.screenPadding),
           children: [
@@ -201,8 +229,36 @@ class _ReviewTabState extends State<_ReviewTab> {
               label: const Text('Проверить весь каталог'),
             ),
             const SizedBox(height: AppSizes.m),
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(value: false, label: Text('Ждут решения (${queue.length})')),
+                ButtonSegment(value: true, label: Text('Проверено (${done.length})')),
+              ],
+              selected: {_showDone},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _showDone = v.first),
+            ),
+            const SizedBox(height: AppSizes.m),
             if (snapshot.connectionState != ConnectionState.done)
               const Center(child: CircularProgressIndicator())
+            else if (_showDone)
+              if (done.isEmpty)
+                const EmptyState(
+                  icon: Icons.history,
+                  title: 'Решений пока нет',
+                  message: 'Здесь будут товары, по которым вы нажали «Всё в порядке» '
+                      'или «Снять с продажи»',
+                )
+              else
+                for (final Product product in done)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSizes.s),
+                    child: _DecisionCard(
+                      product: product,
+                      onOpen: () => Navigator.of(context)
+                          .pushNamed(AppRoutes.product, arguments: product.id),
+                    ),
+                  )
             else if (queue.isEmpty)
               const EmptyState(
                 icon: Icons.verified_user_outlined,
@@ -219,6 +275,9 @@ class _ReviewTabState extends State<_ReviewTab> {
                         .pushNamed(AppRoutes.product, arguments: product.id),
                     onApprove: () => _approve(product),
                     onBlock: () => _block(product),
+                    onBlacklist: product.sellerId != null && product.isPendingReview
+                        ? () => _blacklist(product)
+                        : null,
                   ),
                 ),
           ],
@@ -234,12 +293,16 @@ class _ReviewCard extends StatelessWidget {
     required this.onOpen,
     required this.onApprove,
     required this.onBlock,
+    this.onBlacklist,
   });
 
   final Product product;
   final VoidCallback onOpen;
   final VoidCallback onApprove;
   final VoidCallback onBlock;
+
+  /// Только для явной запрещёнки (товар уже скрыт автопроверкой).
+  final VoidCallback? onBlacklist;
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +337,7 @@ class _ReviewCard extends StatelessWidget {
                 ),
               ),
               Text(
-                hidden ? 'Скрыт' : 'В продаже',
+                hidden ? 'Заморожен до проверки' : 'В продаже',
                 style: AppTextStyles.caption.copyWith(
                   color: hidden ? AppColors.error : const Color(0xFFB45F06),
                   fontWeight: FontWeight.w700,
@@ -314,6 +377,13 @@ class _ReviewCard extends StatelessWidget {
                 icon: const Icon(Icons.block, size: 18),
                 label: const Text('Снять с продажи'),
               ),
+              if (onBlacklist != null)
+                TextButton.icon(
+                  onPressed: onBlacklist,
+                  style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                  icon: const Icon(Icons.gpp_bad_outlined, size: 18),
+                  label: const Text('Продавца в чёрный список'),
+                ),
               if (product.sellerId != null)
                 TextButton.icon(
                   onPressed: () => LawReportSheet.show(
@@ -325,6 +395,65 @@ class _ReviewCard extends StatelessWidget {
                   label: const Text('Материалы для полиции'),
                 ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Товар, по которому уже есть решение: что выбрали, кто и когда.
+class _DecisionCard extends StatelessWidget {
+  const _DecisionCard({required this.product, required this.onOpen});
+
+  final Product product;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final (String label, IconData icon, Color color) = switch (product.decision) {
+      'approved' => ('Всё в порядке — оставлен в продаже', Icons.check_circle, AppColors.success),
+      'blocked' => ('Снят с продажи', Icons.block, AppColors.error),
+      _ => ('Возвращён в продажу', Icons.restore, AppColors.accent),
+    };
+    final DateTime? at = product.decidedAt;
+    return AppCard(
+      onTap: onOpen,
+      child: Row(
+        children: [
+          ProductImage(
+            imageUrl: product.imageUrl,
+            width: 44,
+            height: 44,
+            borderRadius: AppSizes.radiusS,
+          ),
+          const SizedBox(width: AppSizes.s),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(product.name,
+                    style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                Row(
+                  children: [
+                    Icon(icon, size: 16, color: color),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(label,
+                          style: AppTextStyles.caption
+                              .copyWith(color: color, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${(product.decidedBy?.isEmpty ?? true) ? 'Система' : product.decidedBy}'
+                  '${at == null ? '' : ' · ${Formatters.date(at)} '
+                      '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}'}'
+                  ' · ${product.sellerTitle}',
+                  style: AppTextStyles.caption,
+                ),
+              ],
+            ),
           ),
         ],
       ),

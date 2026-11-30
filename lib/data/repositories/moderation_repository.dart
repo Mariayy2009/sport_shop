@@ -252,7 +252,11 @@ class SellerSummary {
     this.statusReason,
     this.pendingAppeals = 0,
     this.since,
+    this.blacklisted = false,
   });
+
+  /// В чёрном списке: закрыт навсегда, апелляция невозможна.
+  final bool blacklisted;
 
   /// Магазин открыт.
   final DateTime? since;
@@ -296,6 +300,9 @@ abstract class ModerationRepository {
   Future<List<SellerSummary>> sellers();
 
   /// Столько предупреждений подряд — и магазин замораживается сам.
+  /// Начало причины у магазина из чёрного списка.
+  static const String blacklistPrefix = 'Чёрный список';
+
   static const int autoFreezeWarnings = 3;
 
   Future<(SellerStatus, String?)> statusOf(int sellerId);
@@ -352,6 +359,21 @@ abstract class ModerationRepository {
   /// Возвращает, сколько товаров попало в очередь.
   Future<int> rescanCatalog();
 
+  /// Товары, по которым администратор уже принял решение («Всё в
+  /// порядке», «Снят с продажи») — с именем администратора и датой.
+  Future<List<Product>> reviewedProducts({int limit = 50});
+
+  /// Чёрный список: явная запрещёнка — без заморозки и апелляций.
+  /// Все товары снимаются, магазин закрывается, новый магазин с тем же
+  /// email или ИИН/БИН открыть нельзя.
+  Future<void> blacklistSeller(int sellerId, String reason);
+
+  Future<bool> isBlacklisted(int sellerId);
+
+  /// Ошибся — убрать из чёрного списка (магазин остаётся удалённым,
+  /// дальше — обычное восстановление).
+  Future<void> removeFromBlacklist(int sellerId);
+
   /// Кто сейчас работает в админке — пишется в журнал действий.
   int? actorId;
 
@@ -406,6 +428,112 @@ class LocalModerationRepository implements ModerationRepository {
     return rows.map(AdminAction.fromMap).toList();
   }
 
+  /// Отметить решение модератора по товару: кто и когда.
+  Future<void> _decide(DatabaseExecutor db, int? productId, String decision) async {
+    if (productId == null) return;
+    await db.update(
+      DatabaseSchema.products,
+      {
+        'decision': decision,
+        'decided_at': DateTime.now().toIso8601String(),
+        'decided_by': actorId,
+      },
+      where: 'id = ?',
+      whereArgs: [productId],
+    );
+  }
+
+  @override
+  Future<List<Product>> reviewedProducts({int limit = 50}) async {
+    final Database db = await _appDatabase.database;
+    final List<Map<String, Object?>> rows = await db.rawQuery(
+      'SELECT p.*, c.name AS category_name, s.name AS sport_name, '
+      'sl.shop_name AS seller_name, sl.status AS seller_status, '
+      "TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS decided_by_name "
+      'FROM ${DatabaseSchema.products} p '
+      'JOIN ${DatabaseSchema.categories} c ON c.id = p.category_id '
+      'JOIN ${DatabaseSchema.sports} s ON s.id = p.sport_id '
+      'LEFT JOIN ${DatabaseSchema.sellers} sl ON sl.user_id = p.seller_id '
+      'LEFT JOIN ${DatabaseSchema.users} u ON u.id = p.decided_by '
+      'WHERE p.decision IS NOT NULL ORDER BY p.decided_at DESC LIMIT ?',
+      [limit],
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  @override
+  Future<bool> isBlacklisted(int sellerId) async {
+    final Database db = await _appDatabase.database;
+    return (await db.query(DatabaseSchema.sellerBlacklist,
+            where: 'user_id = ?', whereArgs: [sellerId]))
+        .isNotEmpty;
+  }
+
+  @override
+  Future<void> blacklistSeller(int sellerId, String reason) async {
+    final Database db = await _appDatabase.database;
+    await db.transaction((txn) async {
+      final List<Map<String, Object?>> rows = await txn.rawQuery(
+        'SELECT u.email, s.iin, s.shop_name FROM ${DatabaseSchema.sellers} s '
+        'JOIN ${DatabaseSchema.users} u ON u.id = s.user_id WHERE s.user_id = ?',
+        [sellerId],
+      );
+      if (rows.isEmpty) return;
+      final Map<String, Object?> seller = rows.first;
+      await txn.insert(DatabaseSchema.sellerBlacklist, {
+        'user_id': sellerId,
+        'email': seller['email'],
+        'iin': seller['iin'],
+        'shop_name': seller['shop_name'],
+        'reason': reason,
+        'admin_id': actorId,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      // Все товары сразу сняты с продажи.
+      final List<Map<String, Object?>> goods = await txn.query(DatabaseSchema.products,
+          columns: ['id'], where: "seller_id = ? AND status = 'active'", whereArgs: [sellerId]);
+      for (final Map<String, Object?> g in goods) {
+        await txn.update(
+          DatabaseSchema.products,
+          {'status': 'blocked', 'block_reason': 'Продавец в чёрном списке'},
+          where: 'id = ?',
+          whereArgs: [g['id']],
+        );
+        await _decide(txn, g['id']! as int, 'blocked');
+      }
+      await _setStatus(
+          txn, sellerId, SellerStatus.deleted, '${ModerationRepository.blacklistPrefix}: $reason');
+      // Апелляции больше не рассматриваются.
+      await txn.update(DatabaseSchema.sellerAppeals,
+          {'status': 'rejected', 'reply': 'Магазин в чёрном списке', 'resolved_at': DateTime.now().toIso8601String()},
+          where: "seller_id = ? AND status = 'pending'", whereArgs: [sellerId]);
+      await log(txn,
+          adminId: actorId,
+          action: 'Внёс в чёрный список',
+          target: '«${seller['shop_name']}»',
+          details: '$reason. Снято товаров: ${goods.length}');
+      await LocalNotificationRepository.push(
+        txn,
+        userId: sellerId,
+        title: 'Магазин закрыт навсегда',
+        body: '$reason. Продажа запрещённых товаров нарушает правила площадки — '
+            'апелляция невозможна',
+      );
+    });
+  }
+
+  @override
+  Future<void> removeFromBlacklist(int sellerId) async {
+    final Database db = await _appDatabase.database;
+    await db.delete(DatabaseSchema.sellerBlacklist, where: 'user_id = ?', whereArgs: [sellerId]);
+    // Магазин остаётся удалённым, но апелляция снова возможна.
+    await db.update(DatabaseSchema.sellers,
+        {'status_reason': 'Удалён администратором, чёрный список снят'},
+        where: 'user_id = ?', whereArgs: [sellerId]);
+    await log(db,
+        adminId: actorId, action: 'Убрал из чёрного списка', target: await _shop(db, sellerId));
+  }
+
   Future<String> _shop(DatabaseExecutor db, int sellerId) async {
     final List<Map<String, Object?>> rows = await db.query(
       DatabaseSchema.sellers,
@@ -429,6 +557,7 @@ class LocalModerationRepository implements ModerationRepository {
   @override
   Future<void> blockProduct(Product product, WarningReason reason, {String? text}) async {
     final Database db = await _appDatabase.database;
+    await _decide(db, product.id, 'blocked');
     await log(db,
         adminId: actorId,
         action: 'Снял товар с продажи',
@@ -496,6 +625,18 @@ class LocalModerationRepository implements ModerationRepository {
     );
     if (shops.any((row) => row['user_id'] == userId)) {
       throw const AppException('У вас уже есть магазин');
+    }
+    // Чёрный список: тот же email или ИИН/БИН — новый магазин не открыть.
+    final List<Map<String, Object?>> me = await db.query(DatabaseSchema.users,
+        columns: ['email'], where: 'id = ?', whereArgs: [userId]);
+    final List<Map<String, Object?>> banned = await db.query(
+      DatabaseSchema.sellerBlacklist,
+      where: 'email = ? OR (iin IS NOT NULL AND iin = ?)',
+      whereArgs: [me.isEmpty ? '' : me.first['email'], legal.iin ?? ''],
+    );
+    if (banned.isNotEmpty) {
+      throw const AppException(
+          'Открыть магазин нельзя: продавец с этими данными в чёрном списке площадки');
     }
     final String wanted = shopName.trim().toLowerCase();
     if (shops.any((row) => (row['shop_name']! as String).toLowerCase() == wanted)) {
@@ -646,6 +787,7 @@ class LocalModerationRepository implements ModerationRepository {
       where: 'id = ?',
       whereArgs: [product.id],
     );
+    await _decide(db, product.id, 'approved');
     await log(db,
         adminId: actorId,
         action: 'Разрешил товар после проверки',
@@ -688,6 +830,7 @@ class LocalModerationRepository implements ModerationRepository {
       where: 'id = ?',
       whereArgs: [productId],
     );
+    await _decide(db, productId, 'unblocked');
     await log(db,
         adminId: actorId,
         action: 'Вернул товар в продажу',
@@ -832,6 +975,9 @@ class LocalModerationRepository implements ModerationRepository {
 
   @override
   Future<void> submitAppeal(int sellerId, String text) async {
+    if (await isBlacklisted(sellerId)) {
+      throw const AppException('Магазин в чёрном списке — апелляция невозможна');
+    }
     final Database db = await _appDatabase.database;
     await db.transaction((txn) async {
       await txn.insert(DatabaseSchema.sellerAppeals, {
@@ -972,7 +1118,8 @@ class LocalModerationRepository implements ModerationRepository {
       "(SELECT COUNT(*) FROM ${DatabaseSchema.products} p WHERE p.seller_id = s.user_id AND p.status = 'blocked') AS blocked, "
       '(SELECT COUNT(*) FROM ${DatabaseSchema.sellerWarnings} w WHERE w.seller_id = s.user_id) AS warnings, '
       "(SELECT COUNT(*) FROM ${DatabaseSchema.sellerAppeals} a WHERE a.seller_id = s.user_id AND a.status = 'pending') AS appeals, "
-      's.status, s.status_reason, s.created_at '
+      's.status, s.status_reason, s.created_at, '
+      '(SELECT COUNT(*) FROM ${DatabaseSchema.sellerBlacklist} b WHERE b.user_id = s.user_id) AS banned '
       'FROM ${DatabaseSchema.sellers} s JOIN ${DatabaseSchema.users} u ON u.id = s.user_id '
       'ORDER BY s.shop_name',
     );
@@ -989,6 +1136,7 @@ class LocalModerationRepository implements ModerationRepository {
           statusReason: row['status_reason'] as String?,
           pendingAppeals: row['appeals']! as int,
           since: DateTime.tryParse((row['created_at'] as String?) ?? ''),
+          blacklisted: (row['banned']! as int) > 0,
         ),
     ];
   }
