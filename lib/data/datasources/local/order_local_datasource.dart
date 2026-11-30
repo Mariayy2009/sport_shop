@@ -11,6 +11,7 @@ import '../../repositories/order_repository.dart';
 import 'product_screening.dart';
 import '../../database/database_schema.dart';
 import '../../repositories/bonus_repository.dart';
+import '../../repositories/buyer_trust_repository.dart';
 
 /// SQL-запросы к таблицам orders и order_items.
 class OrderLocalDataSource {
@@ -28,6 +29,15 @@ class OrderLocalDataSource {
         order.toMap()..remove('id'),
       );
 
+      // Много обоснованных жалоб продавцов — заказы приостановлены.
+      final BuyerRating trust = await BuyerTrust.ratingOf(txn, order.userId);
+      if (!trust.canOrder) {
+        throw AppException(
+          'Заказы приостановлены: рейтинг покупателя ${trust.label} из 5 '
+          '(жалобы продавцов). Администратор проверит жалобы и снимет '
+          'ограничение, если они несправедливы',
+        );
+      }
       // Оплата бонусами: не больше, чем есть на счёте.
       if (order.bonusUsed > 0) {
         final int balance = Sqflite.firstIntValue(await txn.rawQuery(
@@ -187,6 +197,46 @@ class OrderLocalDataSource {
     final Map<String, Object?> exchanges =
         await returns("AND r.status = 'approved' AND r.kind = 'exchange'", []);
     final Map<String, Object?> pending = await returns("AND r.status = 'pending'", []);
+    // По месяцам: продажи по дате заказа, возвраты — по дате решения.
+    final String yearAgo = DateTime(today.year, today.month - 11).toIso8601String();
+    final Map<String, Map<String, Object?>> byMonth = {
+      for (final row in await db.rawQuery(
+        "SELECT strftime('%Y-%m', o.created_at) AS m, COUNT(DISTINCT o.id) AS orders, "
+        'SUM(oi.quantity) AS sold, SUM(oi.quantity * oi.price) AS revenue '
+        '$from AND o.created_at >= ? GROUP BY m',
+        [sellerId, yearAgo],
+      ))
+        row['m']! as String: row,
+    };
+    final Map<String, Map<String, Object?>> refundsByMonth = {
+      for (final row in await db.rawQuery(
+        "SELECT strftime('%Y-%m', r.resolved_at) AS m, SUM(oi.quantity) AS qty, "
+        'SUM(oi.quantity * oi.price) AS sum FROM ${DatabaseSchema.returns} r '
+        'JOIN ${DatabaseSchema.orderItems} oi ON oi.order_id = r.order_id AND oi.product_id = r.product_id '
+        'JOIN ${DatabaseSchema.products} p ON p.id = r.product_id '
+        "WHERE p.seller_id = ? AND r.status = 'approved' AND r.kind = 'return' "
+        'AND r.resolved_at >= ? GROUP BY m',
+        [sellerId, yearAgo],
+      ))
+        row['m']! as String: row,
+    };
+    final List<MonthStats> months = [
+      for (int i = 0; i < 12; i++)
+        () {
+          final DateTime m = DateTime(today.year, today.month - i);
+          final String key = '${m.year}-${m.month.toString().padLeft(2, '0')}';
+          final Map<String, Object?>? sale = byMonth[key];
+          final Map<String, Object?>? back = refundsByMonth[key];
+          final double refund = (back?['sum'] as num?)?.toDouble() ?? 0;
+          return MonthStats(
+            month: m,
+            orders: (sale?['orders'] as int?) ?? 0,
+            sold: ((sale?['sold'] as num?)?.toInt() ?? 0) - ((back?['qty'] as num?)?.toInt() ?? 0),
+            revenue: ((sale?['revenue'] as num?)?.toDouble() ?? 0) - refund,
+            refunded: refund,
+          );
+        }(),
+    ];
     final double refunded = (refunds['sum']! as num).toDouble();
     final double monthRefunded = (monthRefunds['sum']! as num).toDouble();
     return SellerStats(
@@ -200,6 +250,7 @@ class OrderLocalDataSource {
       monthRefunded: monthRefunded,
       exchanged: exchanges['n']! as int,
       pendingReturns: pending['n']! as int,
+      months: months,
       topProduct: top.isEmpty ? null : top.first['name'] as String?,
       topSold: top.isEmpty ? 0 : (top.first['sold']! as num).toInt(),
       top: [

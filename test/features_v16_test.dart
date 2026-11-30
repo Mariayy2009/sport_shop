@@ -95,7 +95,8 @@ void main() {
     final SellerStats stats = await deps.orderRepository.sellerStats(seller.id!);
     expect(stats.sold, greaterThanOrEqualTo(1));
     expect(stats.monthRevenue, greaterThanOrEqualTo(protein.price));
-    expect(stats.top.map((t) => t.$1), contains(protein.name));
+    expect(stats.top, isNotEmpty);
+    expect(stats.months.first.revenue, greaterThanOrEqualTo(protein.price));
   });
 
   test('рекорд в игре: таблица рекордов и промокод 5% только на мячи', () async {

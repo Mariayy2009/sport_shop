@@ -51,7 +51,8 @@ void main() {
     expect(counts['categories'], 6); // + «Спортивное питание»
     expect(counts['products'], 57);
     expect(counts['users'], 18); // покупатели, администратор, 3 продавца (с SPORT), 12 авторов отзывов
-    expect(counts['orders'], 4);
+    // 4 демо-заказа + заказы покупателей с подтверждёнными отзывами.
+    expect(counts['orders'], 112);
   });
 
   group('Авторизация', () {

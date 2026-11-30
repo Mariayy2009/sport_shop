@@ -424,6 +424,46 @@ class SeedData {
   static const String nutritionCategory = 'Спортивное питание';
 
   /// Демо-отзывы: две трети — от подтверждённых покупателей.
+  /// Отзыв «Покупатель подтверждён» означает покупку — у таких демо-
+  /// отзывов создаётся доставленный заказ за несколько дней до отзыва.
+  /// Тогда статистика продавцов сходится с отзывами. Остатки не
+  /// меняются: это история продаж.
+  static Future<void> backfillReviewOrders(DatabaseExecutor db) async {
+    final List<Map<String, Object?>> reviews = await db.rawQuery(
+      'SELECT r.user_id, r.product_id, r.created_at, p.price, p.size, '
+      "TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name "
+      'FROM ${DatabaseSchema.reviews} r '
+      'JOIN ${DatabaseSchema.products} p ON p.id = r.product_id '
+      'JOIN ${DatabaseSchema.users} u ON u.id = r.user_id '
+      'WHERE r.verified = 1 AND NOT EXISTS ('
+      '  SELECT 1 FROM ${DatabaseSchema.orderItems} oi '
+      '  JOIN ${DatabaseSchema.orders} o ON o.id = oi.order_id '
+      '  WHERE o.user_id = r.user_id AND oi.product_id = r.product_id)',
+    );
+    for (final Map<String, Object?> r in reviews) {
+      final DateTime reviewed = DateTime.parse(r['created_at']! as String);
+      final double price = (r['price']! as num).toDouble();
+      final String? sizes = r['size'] as String?;
+      final int orderId = await db.insert(DatabaseSchema.orders, {
+        'user_id': r['user_id'],
+        'status': 'delivered',
+        'total_price': price,
+        'created_at': reviewed.subtract(const Duration(days: 4)).toIso8601String(),
+        'customer_name': r['name'],
+        'delivery_method': 'pickup',
+        'delivery_address': 'Пункт выдачи: пр. Мангилик Ел, 55, ТРЦ «Sport City»',
+        'city': 'Астана',
+      });
+      await db.insert(DatabaseSchema.orderItems, {
+        'order_id': orderId,
+        'product_id': r['product_id'],
+        'quantity': 1,
+        'price': price,
+        'size': sizes == null || sizes.isEmpty ? null : sizes.split(',').first.trim(),
+      });
+    }
+  }
+
   static Future<void> markVerifiedReviews(DatabaseExecutor db) => db.rawUpdate(
         'UPDATE ${DatabaseSchema.reviews} SET verified = 1 WHERE id % 3 != 0',
       );
@@ -621,6 +661,7 @@ class SeedData {
     await insertSportShop(db);
     await applyDemoCertificates(db);
     await applyNutrition(db);
+    await backfillReviewOrders(db);
   }
 
   /// Экспонаты «Зала славы» (экспозиция КНУС).

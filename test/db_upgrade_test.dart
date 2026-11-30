@@ -26,7 +26,8 @@ void main() {
             statement == DatabaseSchema.createComplaints ||
             statement == DatabaseSchema.createAdminActions ||
             statement == DatabaseSchema.createBonuses ||
-            statement == DatabaseSchema.createSellerBlacklist) {
+            statement == DatabaseSchema.createSellerBlacklist ||
+            statement == DatabaseSchema.createBuyerComplaints) {
           continue;
         }
         await db.execute(statement

@@ -193,6 +193,10 @@ class AppDatabase {
         }
         await db.execute(DatabaseSchema.createSellerBlacklist);
       }
+      if (oldVersion < 25) {
+        await db.execute(DatabaseSchema.createBuyerComplaints);
+        await SeedData.backfillReviewOrders(db);
+      }
       return;
     }
     for (final String table in DatabaseSchema.tablesInDropOrder) {

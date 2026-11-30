@@ -25,6 +25,7 @@ import '../../state/auth_state.dart';
 import '../../state/seller_badge_state.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_scaffold.dart';
+import '../../widgets/buyer_complaint_sheet.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/order_manage_card.dart';
 import '../../widgets/product_image.dart';
@@ -281,6 +282,16 @@ class _StatsTabState extends State<_StatsTab> {
   late Future<SellerStats> _future =
       context.read<OrderRepository>().sellerStats(widget.sellerId);
 
+  /// Выбранный месяц (индекс в [SellerStats.months]; 0 — текущий).
+  int _month = 0;
+
+  static const List<String> _monthNames = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', //
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+  ];
+
+  static String _monthLabel(DateTime m) => '${_monthNames[m.month - 1]} ${m.year}';
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<SellerStats>(
@@ -309,13 +320,18 @@ class _StatsTabState extends State<_StatsTab> {
               Row(
                 children: [
                   Expanded(
-                    child: _StatTile(
-                      title: 'Выручка за месяц',
-                      value: Formatters.price(stats.monthRevenue),
-                      caption: stats.monthRefunded > 0
-                          ? '${stats.monthSold} шт. · возвраты −${Formatters.price(stats.monthRefunded)}'
-                          : '${stats.monthSold} шт.',
-                    ),
+                    child: Builder(builder: (context) {
+                      final MonthStats m = stats.months.isEmpty
+                          ? MonthStats(month: DateTime.now(), sold: stats.monthSold, revenue: stats.monthRevenue, refunded: stats.monthRefunded)
+                          : stats.months[_month.clamp(0, stats.months.length - 1)];
+                      return _StatTile(
+                        title: _monthLabel(m.month),
+                        value: Formatters.price(m.revenue),
+                        caption: m.refunded > 0
+                            ? '${m.sold} шт. · возвраты −${Formatters.price(m.refunded)}'
+                            : '${m.sold} шт. · ${m.orders} заказов',
+                      );
+                    }),
                   ),
                   const SizedBox(width: AppSizes.s),
                   Expanded(
@@ -327,6 +343,27 @@ class _StatsTabState extends State<_StatsTab> {
                   ),
                 ],
               ),
+              const SizedBox(height: AppSizes.m),
+              if (stats.months.isNotEmpty)
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('По месяцам', style: AppTextStyles.sectionTitle),
+                      const Text('Нажмите на месяц — цифры наверху покажут его',
+                          style: AppTextStyles.caption),
+                      const SizedBox(height: AppSizes.s),
+                      for (final (int i, MonthStats m) in stats.months.indexed)
+                        _MonthBar(
+                          label: _monthLabel(m.month),
+                          stats: m,
+                          max: stats.months.fold(0.0, (a, b) => b.revenue > a ? b.revenue : a),
+                          selected: i == _month,
+                          onTap: () => setState(() => _month = i),
+                        ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: AppSizes.m),
               AppCard(
                 child: Column(
@@ -395,6 +432,66 @@ class _StatsTabState extends State<_StatsTab> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Строка месяца: название, полоска выручки, сумма.
+class _MonthBar extends StatelessWidget {
+  const _MonthBar({
+    required this.label,
+    required this.stats,
+    required this.max,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final MonthStats stats;
+  final double max;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final double share = max <= 0 ? 0 : (stats.revenue / max).clamp(0, 1);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 108,
+              child: Text(label,
+                  style: AppTextStyles.caption.copyWith(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                      color: selected ? AppColors.textPrimary : null)),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, c) => Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    height: 12,
+                    width: stats.revenue <= 0 ? 2 : c.maxWidth * share,
+                    color: selected ? AppColors.black : AppColors.accent,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSizes.s),
+            SizedBox(
+              width: 86,
+              child: Text(
+                stats.revenue == 0 ? '—' : Formatters.price(stats.revenue),
+                textAlign: TextAlign.right,
+                style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -677,6 +774,11 @@ class _ReturnsTabState extends State<_ReturnsTab> {
                       style: AppTextStyles.body),
                   if (r.comment != null)
                     Text('«${r.comment}»', style: AppTextStyles.bodySecondary),
+                  BuyerTrustRow(
+                    buyerId: r.userId,
+                    sellerId: widget.sellerId,
+                    orderId: r.orderId,
+                  ),
                   const SizedBox(height: AppSizes.xs),
                   if (r.isPending)
                     Wrap(
@@ -786,6 +888,11 @@ class _ReviewsTabState extends State<_ReviewsTab> {
                     const SizedBox(height: AppSizes.xxs),
                     Text(review.text!, style: AppTextStyles.body),
                   ],
+                  BuyerTrustRow(
+                    buyerId: review.userId,
+                    sellerId: widget.sellerId,
+                    reviewId: review.id,
+                  ),
                   if (review.sellerReply case final String reply)
                     SellerReplyBox(reply: reply, date: review.sellerReplyAt)
                   else

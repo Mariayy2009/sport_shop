@@ -11,6 +11,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_messages.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/repositories/after_sale_repository.dart';
+import '../../data/repositories/buyer_trust_repository.dart';
 import '../../data/repositories/feedback_repository.dart';
 import '../../data/repositories/moderation_repository.dart';
 import '../../data/repositories/order_repository.dart';
@@ -911,52 +912,125 @@ class _ComplaintsTab extends StatefulWidget {
 }
 
 class _ComplaintsTabState extends State<_ComplaintsTab> {
-  late final Future<List<Complaint>> _future =
-      context.read<AfterSaleRepository>().complaints();
+  late Future<(List<Complaint>, List<BuyerComplaint>)> _future = _load();
+
+  /// false — жалобы покупателей на товары, true — продавцов на покупателей.
+  bool _buyers = false;
+
+  Future<(List<Complaint>, List<BuyerComplaint>)> _load() async => (
+        await context.read<AfterSaleRepository>().complaints(),
+        await context.read<BuyerTrust>().complaints(),
+      );
+
+  Future<void> _dismiss(BuyerComplaint c) async {
+    final BuyerTrust trust = context.read<BuyerTrust>();
+    final bool sure = await AppMessages.showConfirmDialog(
+      context,
+      title: 'Отклонить жалобу?',
+      message: 'Жалоба «${c.shopName}» на ${c.buyerName} перестанет снижать '
+          'рейтинг покупателя.',
+      confirmText: 'Отклонить',
+    );
+    if (!sure) return;
+    await trust.dismiss(c.id);
+    if (!mounted) return;
+    AppMessages.showSuccess(context, 'Жалоба отклонена, рейтинг пересчитан');
+    setState(() => _future = _load());
+  }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Complaint>>(
+    return FutureBuilder<(List<Complaint>, List<BuyerComplaint>)>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        final List<Complaint> complaints = snapshot.data ?? const [];
-        if (complaints.isEmpty) {
-          return const EmptyState(
-            icon: Icons.flag_outlined,
-            title: 'Жалоб нет',
-            message: 'Покупатель жалуется кнопкой «Пожаловаться» в карточке товара',
-          );
-        }
-        return ListView.separated(
+        final (List<Complaint> complaints, List<BuyerComplaint> buyers) =
+            snapshot.data ?? (const <Complaint>[], const <BuyerComplaint>[]);
+        return ListView(
           padding: const EdgeInsets.all(AppSizes.screenPadding),
-          itemCount: complaints.length,
-          separatorBuilder: (context, index) => const SizedBox(height: AppSizes.s),
-          itemBuilder: (context, index) {
-            final Complaint c = complaints[index];
-            return AppCard(
-              onTap: () => Navigator.of(context)
-                  .pushNamed(AppRoutes.product, arguments: c.productId),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${c.productName ?? 'Товар'} · ${Formatters.date(c.createdAt)}',
-                    style: AppTextStyles.caption,
-                  ),
-                  const SizedBox(height: AppSizes.xxs),
-                  Text(c.reason,
-                      style: AppTextStyles.body.copyWith(
-                          fontWeight: FontWeight.w700, color: AppColors.error)),
-                  if (c.text != null) Text(c.text!, style: AppTextStyles.body),
-                  Text('От: ${c.authorName ?? 'покупатель'}',
-                      style: AppTextStyles.caption),
-                ],
+          children: [
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(value: false, label: Text('На товары (${complaints.length})')),
+                ButtonSegment(
+                    value: true,
+                    label: Text('На покупателей (${buyers.where((c) => c.isActive).length})')),
+              ],
+              selected: {_buyers},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _buyers = v.first),
+            ),
+            const SizedBox(height: AppSizes.m),
+            if (!_buyers && complaints.isEmpty)
+              const EmptyState(
+                icon: Icons.flag_outlined,
+                title: 'Жалоб нет',
+                message: 'Покупатель жалуется кнопкой «Пожаловаться» в карточке товара',
               ),
-            );
-          },
+            if (_buyers && buyers.isEmpty)
+              const EmptyState(
+                icon: Icons.person_off_outlined,
+                title: 'Жалоб на покупателей нет',
+                message: 'Продавец жалуется на покупателя из заявки на возврат или отзыва',
+              ),
+            if (!_buyers)
+              for (final Complaint c in complaints)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSizes.s),
+                  child: AppCard(
+                    onTap: () => Navigator.of(context)
+                        .pushNamed(AppRoutes.product, arguments: c.productId),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${c.productName ?? 'Товар'} · ${Formatters.date(c.createdAt)}',
+                          style: AppTextStyles.caption,
+                        ),
+                        const SizedBox(height: AppSizes.xxs),
+                        Text(c.reason,
+                            style: AppTextStyles.body.copyWith(
+                                fontWeight: FontWeight.w700, color: AppColors.error)),
+                        if (c.text != null) Text(c.text!, style: AppTextStyles.body),
+                        Text('От: ${c.authorName ?? 'покупатель'}',
+                            style: AppTextStyles.caption),
+                      ],
+                    ),
+                  ),
+                )
+            else
+              for (final BuyerComplaint c in buyers)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSizes.s),
+                  child: AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '«${c.shopName ?? 'Продавец'}» → ${c.buyerName ?? 'покупатель'} · '
+                          '${Formatters.date(c.createdAt)}',
+                          style: AppTextStyles.caption,
+                        ),
+                        const SizedBox(height: AppSizes.xxs),
+                        Text(c.reason,
+                            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                        if (c.text != null) Text(c.text!, style: AppTextStyles.body),
+                        if (c.isActive)
+                          TextButton.icon(
+                            onPressed: () => _dismiss(c),
+                            icon: const Icon(Icons.undo, size: 18),
+                            label: const Text('Отклонить — жалоба несправедлива'),
+                          )
+                        else
+                          const Text('Отклонена администратором',
+                              style: AppTextStyles.caption),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
         );
       },
     );

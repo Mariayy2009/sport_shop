@@ -58,7 +58,9 @@ class DatabaseSchema {
   ///      сохранённый адрес доставки покупателя.
   /// v24: скидки (products.old_price), решение модератора по товару
   ///      (decision, decided_at, decided_by), чёрный список продавцов.
-  static const int version = 24;
+  /// v25: жалобы продавцов на покупателей (buyer_complaints) — рейтинг
+  ///      покупателя; заказы для подтверждённых демо-отзывов.
+  static const int version = 25;
 
   // Имена таблиц
   static const String sports = 'sports';
@@ -87,6 +89,7 @@ class DatabaseSchema {
   static const String adminActions = 'admin_actions';
   static const String bonuses = 'bonuses';
   static const String sellerBlacklist = 'seller_blacklist';
+  static const String buyerComplaints = 'buyer_complaints';
 
   /// Порядок создания: сначала таблицы, на которые ссылаются внешние ключи.
   static const List<String> tablesInCreateOrder = [
@@ -116,6 +119,7 @@ class DatabaseSchema {
     adminActions,
     bonuses,
     sellerBlacklist,
+    buyerComplaints,
   ];
 
   /// Таблицы прежних версий: удаляются при обновлении схемы.
@@ -225,6 +229,26 @@ class DatabaseSchema {
       reason TEXT NOT NULL,
       admin_id INTEGER,
       created_at TEXT NOT NULL
+    )
+    ''';
+
+  /// Жалоба продавца на покупателя: «брак» каждый раз, неадекватный
+  /// отзыв, не забирает заказы. Действующие жалобы снижают рейтинг
+  /// покупателя; администратор может отклонить несправедливую.
+  static const String createBuyerComplaints = '''
+    CREATE TABLE $buyerComplaints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      buyer_id INTEGER NOT NULL,
+      seller_id INTEGER NOT NULL,
+      order_id INTEGER,
+      review_id INTEGER,
+      reason TEXT NOT NULL,
+      text TEXT,
+      status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'dismissed')),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (buyer_id) REFERENCES $users(id) ON DELETE CASCADE,
+      FOREIGN KEY (seller_id) REFERENCES $users(id) ON DELETE CASCADE
     )
     ''';
 
@@ -557,6 +581,7 @@ class DatabaseSchema {
     createAdminActions,
     createBonuses,
     createSellerBlacklist,
+    createBuyerComplaints,
     // Индексы для частых выборок: каталог, подбор, история заказов
     'CREATE INDEX idx_products_sport ON $products(sport_id)',
     'CREATE INDEX idx_products_category ON $products(category_id)',

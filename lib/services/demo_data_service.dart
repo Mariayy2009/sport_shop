@@ -5,6 +5,7 @@ import '../core/utils/password_hasher.dart';
 import '../data/database/app_database.dart';
 import '../data/database/database_schema.dart';
 import '../data/repositories/after_sale_repository.dart';
+import '../data/repositories/buyer_trust_repository.dart';
 import '../data/repositories/favorites_repository.dart';
 import '../data/repositories/feedback_repository.dart';
 import '../data/repositories/moderation_repository.dart';
@@ -36,6 +37,7 @@ class DemoDataService {
     required this.afterSale,
     required this.moderation,
     required this.favorites,
+    required this.buyerTrust,
   }) : _database = database;
 
   final AppDatabase _database;
@@ -45,6 +47,12 @@ class DemoDataService {
   final AfterSaleRepository afterSale;
   final ModerationRepository moderation;
   final FavoritesRepository favorites;
+  final BuyerTrust buyerTrust;
+
+  /// Покупатель, на которого жалуются разные магазины, — заказы
+  /// приостановлены.
+  static const String troubleEmail = 'trouble@mail.kz';
+  static const String troublePassword = 'Buyer123';
 
   /// Честный магазин: товары в каталоге, возврат, отзывы.
   static const String goodEmail = 'health@sport.kz';
@@ -85,6 +93,7 @@ class DemoDataService {
   Future<void> clear() async {
     final Database db = await _database.database;
     await db.transaction((txn) async {
+      await txn.delete(DatabaseSchema.users, where: 'email = ?', whereArgs: [troubleEmail]);
       final List<int> sellers = await _demoSellers(txn);
       if (sellers.isEmpty) return;
       final String s = sellers.join(',');
@@ -125,6 +134,7 @@ class DemoDataService {
         await txn.delete(table, where: 'seller_id IN ($s)');
       }
       await txn.delete(DatabaseSchema.sellerBlacklist, where: 'user_id IN ($s)');
+      await txn.delete(DatabaseSchema.buyerComplaints, where: 'seller_id IN ($s)');
       await txn.delete(DatabaseSchema.sellers, where: 'user_id IN ($s)');
       await txn.delete(DatabaseSchema.users, where: 'id IN ($s)');
       // Журнал: записи о демо-магазинах и демо-товарах.
@@ -350,6 +360,37 @@ class DemoDataService {
       createdAt: DateTime.now(),
     ));
 
+    // Health Store считает отзыв Ивана неадекватным — жалоба на покупателя.
+    final Review ivanReview =
+        (await feedback.getReviews(pBottle.id!)).firstWhere((r) => r.userId == ivan);
+    await buyerTrust.complain(
+      buyerId: ivan,
+      sellerId: good,
+      reviewId: ivanReview.id,
+      reason: BuyerComplaintReason.falseReview,
+      text: 'Бутылка в порядке, отзыв про «закладку» выдуман',
+    );
+
+    // Покупатель, на которого жалуются два магазина: рейтинг 3,0 —
+    // заказы приостановлены.
+    final int trouble = await db.insert(DatabaseSchema.users, {
+      'email': troubleEmail,
+      'password_hash': PasswordHasher.hash(troublePassword),
+      'role': UserRole.customer.value,
+      'first_name': 'Демо',
+      'last_name': 'Покупатель',
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    final int sport = await userId('sport@sport.kz');
+    for (final (int shop, BuyerComplaintReason reason) in [
+      (good, BuyerComplaintReason.fakeDefect),
+      (good, BuyerComplaintReason.noPickup),
+      (sport, BuyerComplaintReason.fakeDefect),
+      (sport, BuyerComplaintReason.rude),
+    ]) {
+      await buyerTrust.complain(buyerId: trouble, sellerId: shop, reason: reason);
+    }
+
     // 6. Заявка на обмен футболки — ждёт решения Health Store.
     await afterSale.requestReturn(
       orderId: mariaDelivered.id!,
@@ -400,7 +441,8 @@ class DemoDataService {
       'в «Проверке» (видны в каталоге): гейнер — калории не сходятся, футболка — 2 жалобы',
       'скрыты автопроверкой: «$suspiciousName», «$slangProtein», бутылка (отзыв о закладке)',
       '«$badShop» заморожен, апелляция ждёт ответа',
-      'Иван: «Снизилась цена» на шорты',
+      'Иван: «Снизилась цена» на шорты; Health Store пожаловался на его отзыв — рейтинг 4,5',
+      '$troubleEmail / $troublePassword — 4 жалобы двух магазинов, рейтинг 3,0, заказы приостановлены',
     ];
   }
 }

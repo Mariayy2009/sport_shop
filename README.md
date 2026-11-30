@@ -173,5 +173,6 @@ flutter run   # Android-эмулятор, устройство или Windows
 | sport@sport.kz | Seller123 | Продавец, магазин «SPORT» (товары площадки) |
 | health@sport.kz | Seller123 | Демо-магазин «Health Store» — после «Демо-режима» (возврат, отзывы) |
 | fitdrop@sport.kz | Seller123 | Демо-магазин «Fit Drop» — после «Демо-режима» (заморожен, апелляция) |
+| trouble@mail.kz | Buyer123 | Демо-покупатель после «Демо-режима»: рейтинг 3,0, заказы приостановлены |
 
 Список картинок товаров: [docs/product_images.md](docs/product_images.md).

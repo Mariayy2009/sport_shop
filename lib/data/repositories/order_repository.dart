@@ -31,6 +31,24 @@ abstract class OrderRepository {
 }
 
 /// Статистика продавца для вкладки «Статистика».
+/// Продажи продавца за один месяц (чистые — за вычетом возвратов).
+class MonthStats {
+  const MonthStats({
+    required this.month,
+    this.orders = 0,
+    this.sold = 0,
+    this.revenue = 0,
+    this.refunded = 0,
+  });
+
+  /// Первое число месяца.
+  final DateTime month;
+  final int orders;
+  final int sold;
+  final double revenue;
+  final double refunded;
+}
+
 class SellerStats {
   const SellerStats({
     required this.orders,
@@ -46,7 +64,11 @@ class SellerStats {
     this.monthRefunded = 0,
     this.exchanged = 0,
     this.pendingReturns = 0,
+    this.months = const [],
   });
+
+  /// Последние 12 месяцев, новые сверху.
+  final List<MonthStats> months;
 
   /// Возвраты с возвратом денег (одобренные): штук и сумма.
   /// Уже вычтены из [revenue] и [monthRevenue] — это чистая выручка.

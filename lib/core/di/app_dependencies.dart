@@ -8,6 +8,7 @@ import '../../data/datasources/local/session_local_datasource.dart';
 import '../../data/datasources/local/user_local_datasource.dart';
 import '../../data/repositories/after_sale_repository.dart';
 import '../../data/repositories/bonus_repository.dart';
+import '../../data/repositories/buyer_trust_repository.dart';
 import '../../data/repositories/cart_repository.dart';
 import '../../data/repositories/exhibit_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
@@ -66,6 +67,7 @@ class AppDependencies {
     required this.afterSaleRepository,
     required this.demoDataService,
     required this.bonusRepository,
+    required this.buyerTrust,
     required this.notificationRepository,
     required this.gameRepository,
     this.photoTextScanner = const NoPhotoTextScanner(),
@@ -121,6 +123,7 @@ class AppDependencies {
     final FeedbackRepository feedbackRepository = LocalFeedbackRepository(database);
     final AfterSaleRepository afterSaleRepository = LocalAfterSaleRepository(database);
     final ModerationRepository moderationRepository = LocalModerationRepository(database);
+    final BuyerTrust buyerTrust = LocalBuyerTrust(database, moderationRepository);
 
     return AppDependencies._(
       userRepository: userRepository,
@@ -138,6 +141,7 @@ class AppDependencies {
       moderationRepository: moderationRepository,
       afterSaleRepository: afterSaleRepository,
       bonusRepository: LocalBonusRepository(database),
+      buyerTrust: buyerTrust,
       demoDataService: DemoDataService(
         database: database,
         products: productRepository,
@@ -146,6 +150,7 @@ class AppDependencies {
         afterSale: afterSaleRepository,
         moderation: moderationRepository,
         favorites: favoritesRepository,
+        buyerTrust: buyerTrust,
       ),
       notificationRepository: LocalNotificationRepository(database),
       gameRepository: LocalGameRepository(database),
@@ -196,6 +201,9 @@ class AppDependencies {
 
   /// Бонусы за отзывы.
   final BonusRepository bonusRepository;
+
+  /// Рейтинг покупателя по жалобам продавцов.
+  final BuyerTrust buyerTrust;
   final NotificationRepository notificationRepository;
   final GameRepository gameRepository;
 

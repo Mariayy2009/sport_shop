@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/repositories/buyer_trust_repository.dart';
 import '../../services/demo_data_service.dart';
 import '../../services/media_storage.dart';
 import '../../state/product_state.dart';
@@ -66,6 +67,21 @@ class ProfileScreen extends StatelessWidget {
         AppMessages.showError(context, 'Не удалось создать демо-данные: $error');
       }
     }
+  }
+
+  Future<void> _showTrust(BuildContext context, int userId) async {
+    final BuyerRating r = await context.read<BuyerTrust>().rating(userId);
+    if (!context.mounted) return;
+    AppMessages.showInfoDialog(
+      context,
+      title: 'Рейтинг покупателя: ${r.label} из 5',
+      message: '${r.complaints == 0 ? 'Жалоб продавцов нет — спасибо!' : 'Жалоб продавцов: ${r.complaints}.'}\n\n'
+          'Продавец может пожаловаться, если покупатель каждый раз сообщает о «браке», '
+          'а товар в порядке, пишет ложные отзывы или не забирает заказы. Каждая '
+          'жалоба снижает рейтинг на 0,5; при 3,0 и ниже заказы приостанавливаются. '
+          'Несправедливую жалобу администратор отклоняет.'
+          '${r.canOrder ? '' : '\n\nСейчас заказы приостановлены.'}',
+    );
   }
 
   Future<void> _logout(BuildContext context) async {
@@ -245,6 +261,11 @@ class ProfileScreen extends StatelessWidget {
               icon: Icons.card_giftcard_outlined,
               title: 'Бонусы за отзывы',
               onTap: () => BonusSheet.show(context, authState.currentUser!.id!),
+            ),
+            _MenuItem(
+              icon: Icons.verified_user_outlined,
+              title: 'Мой рейтинг покупателя',
+              onTap: () => _showTrust(context, authState.currentUser!.id!),
             ),
           ],
           // Покупательские разделы продавцу и администратору не нужны.
