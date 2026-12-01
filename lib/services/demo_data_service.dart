@@ -4,6 +4,7 @@ import '../core/constants/kz_delivery.dart';
 import '../core/utils/password_hasher.dart';
 import '../data/database/app_database.dart';
 import '../data/database/database_schema.dart';
+import '../data/datasources/local/product_screening.dart';
 import '../data/repositories/after_sale_repository.dart';
 import '../data/repositories/buyer_trust_repository.dart';
 import '../data/repositories/favorites_repository.dart';
@@ -92,8 +93,44 @@ class DemoDataService {
   /// Удалить всё, что создало прошлое демо.
   Future<void> clear() async {
     final Database db = await _database.database;
+    final Set<int> rescreen = {};
     await db.transaction((txn) async {
       await txn.delete(DatabaseSchema.users, where: 'email = ?', whereArgs: [troubleEmail]);
+      // Демо-покупатели Мария и Иван: всё, что демо (любой версии) или
+      // проверка вручную сделали от их имени, — жалобы, возвраты, заказы
+      // на демо-адрес — удаляется, как будто этого не было.
+      final List<int> buyers = [
+        for (final row in await txn.query(DatabaseSchema.users,
+            columns: ['id'], where: 'email IN (?, ?)', whereArgs: ['maria@mail.kz', 'ivan@mail.kz']))
+          row['id']! as int,
+      ];
+      final String b = buyers.isEmpty ? '-1' : buyers.join(',');
+      for (final row in await txn.query(DatabaseSchema.complaints,
+          columns: ['product_id'], where: 'user_id IN ($b)')) {
+        rescreen.add(row['product_id']! as int);
+      }
+      await txn.delete(DatabaseSchema.complaints, where: 'user_id IN ($b)');
+      await txn.delete(DatabaseSchema.returns, where: 'user_id IN ($b)');
+      await txn.delete(DatabaseSchema.buyerComplaints, where: 'buyer_id IN ($b)');
+      final List<int> demoOrders = [
+        for (final row in await txn.query(DatabaseSchema.orders,
+            columns: ['id'], where: "delivery_address LIKE '%Демонстрационная%'"))
+          row['id']! as int,
+      ];
+      if (demoOrders.isNotEmpty) {
+        final String d = demoOrders.join(',');
+        await txn.delete(DatabaseSchema.notifications, where: 'order_id IN ($d)');
+        await txn.delete(DatabaseSchema.bonuses, where: 'order_id IN ($d)');
+        await txn.delete(DatabaseSchema.orderItems, where: 'order_id IN ($d)');
+        await txn.delete(DatabaseSchema.orders, where: 'id IN ($d)');
+      }
+      // Уведомления и журнал про демо-магазины (апелляции, заморозка).
+      for (final String shop in [goodShop, badShop]) {
+        await txn.delete(DatabaseSchema.notifications,
+            where: 'title LIKE ? OR body LIKE ?', whereArgs: ['%$shop%', '%$shop%']);
+        await txn.delete(DatabaseSchema.adminActions,
+            where: 'target LIKE ? OR details LIKE ?', whereArgs: ['%$shop%', '%$shop%']);
+      }
       final List<int> sellers = await _demoSellers(txn);
       if (sellers.isEmpty) return;
       final String s = sellers.join(',');
@@ -145,6 +182,12 @@ class DemoDataService {
           where: 'target IN (${List.filled(targets.length, '?').join(',')})',
           whereArgs: targets);
     });
+    // Жалобы удалены — товары каталога перепроверяются без них.
+    for (final int id in rescreen) {
+      if ((await db.query(DatabaseSchema.products, where: 'id = ?', whereArgs: [id])).isNotEmpty) {
+        await ProductScreening.run(db, id, notify: false);
+      }
+    }
   }
 
   /// Пересоздать демо-данные. Возвращает, что добавлено, — для экрана.

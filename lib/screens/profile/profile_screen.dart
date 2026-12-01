@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/repositories/buyer_trust_repository.dart';
+import '../../data/repositories/moderation_repository.dart';
 import '../../services/demo_data_service.dart';
 import '../../services/media_storage.dart';
 import '../../state/product_state.dart';
@@ -67,6 +68,19 @@ class ProfileScreen extends StatelessWidget {
         AppMessages.showError(context, 'Не удалось создать демо-данные: $error');
       }
     }
+  }
+
+  Future<void> _showSellerRating(BuildContext context, int sellerId) async {
+    final SellerRating r = await context.read<ModerationRepository>().sellerRating(sellerId);
+    if (!context.mounted) return;
+    AppMessages.showInfoDialog(
+      context,
+      title: 'Рейтинг магазина: ${r.label} из 5',
+      message: '${r.breakdown}.\n\nРейтинг — это средняя оценка ваших товаров '
+          'покупателями минус 0,3 за каждое предупреждение администратора и 0,15 '
+          'за каждую жалобу покупателя на товар за последние полгода. Его видят '
+          'покупатели на странице магазина.',
+    );
   }
 
   Future<void> _showTrust(BuildContext context, int userId) async {
@@ -257,16 +271,25 @@ class ProfileScreen extends StatelessWidget {
               title: 'Избранное',
               onTap: () => Navigator.of(context).pushNamed(AppRoutes.favorites),
             ),
-            _MenuItem(
-              icon: Icons.card_giftcard_outlined,
-              title: 'Бонусы за отзывы',
-              onTap: () => BonusSheet.show(context, authState.currentUser!.id!),
-            ),
-            _MenuItem(
-              icon: Icons.verified_user_outlined,
-              title: 'Мой рейтинг покупателя',
-              onTap: () => _showTrust(context, authState.currentUser!.id!),
-            ),
+            // Бонусы и рейтинг покупателя — для покупателей; у продавца
+            // свой рейтинг — рейтинг магазина.
+            if (!seller) ...[
+              _MenuItem(
+                icon: Icons.card_giftcard_outlined,
+                title: 'Бонусы за отзывы',
+                onTap: () => BonusSheet.show(context, authState.currentUser!.id!),
+              ),
+              _MenuItem(
+                icon: Icons.verified_user_outlined,
+                title: 'Мой рейтинг покупателя',
+                onTap: () => _showTrust(context, authState.currentUser!.id!),
+              ),
+            ] else
+              _MenuItem(
+                icon: Icons.star_outline_rounded,
+                title: 'Рейтинг магазина',
+                onTap: () => _showSellerRating(context, authState.currentUser!.id!),
+              ),
           ],
           // Покупательские разделы продавцу и администратору не нужны.
           if (!(authState.currentUser?.isSeller ?? false) && !authState.isAdmin) ...[

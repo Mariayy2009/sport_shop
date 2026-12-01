@@ -150,4 +150,21 @@ void main() {
     expect(health.months.first.revenue, health.monthRevenue);
     expect(health.months.first.refunded, 3490);
   });
+
+  test('рейтинг продавца: оценки товаров минус предупреждения и жалобы',
+      () async {
+    final ModerationRepository moderation = deps.moderationRepository;
+    final int good = await idOf(DemoDataService.goodEmail);
+    final SellerRating r = await moderation.sellerRating(good);
+    // Отзывы 5 и 5, жалоб на футболку 2: 5 − 2 × 0,15 = 4,7.
+    expect(r.reviewsAverage, 5);
+    expect(r.complaints, 2);
+    expect(r.rating, closeTo(4.7, 0.001));
+    await moderation.warnSeller(
+        sellerId: good, reason: WarningReason.values.first);
+    expect((await moderation.sellerRating(good)).rating, closeTo(4.4, 0.001));
+    expect(
+        (await moderation.sellers()).firstWhere((s) => s.userId == good).rating,
+        isNotNull);
+  });
 }

@@ -366,7 +366,11 @@ class _SellerCard extends StatelessWidget {
               ),
             ],
           ),
-          Text(seller.email, style: AppTextStyles.caption),
+          Text(
+            '${seller.email}'
+            '${seller.rating == null ? '' : ' · рейтинг ${seller.rating!.label} (${seller.rating!.breakdown})'}',
+            style: AppTextStyles.caption,
+          ),
           const SizedBox(height: AppSizes.xs),
           Text(
             'Товаров: ${seller.products} · снято с продажи: ${seller.blocked} · '

@@ -240,6 +240,41 @@ class AdminAction {
   final DateTime createdAt;
 }
 
+/// Рейтинг продавца: средняя оценка его товаров покупателями минус
+/// нарушения — 0,3 за предупреждение администратора и 0,15 за жалобу
+/// покупателя на товар (за последние 180 дней). От 1,0 до 5,0.
+class SellerRating {
+  const SellerRating({
+    required this.rating,
+    this.reviewsAverage,
+    this.reviews = 0,
+    this.warnings = 0,
+    this.complaints = 0,
+  });
+
+  static const double perWarning = 0.3;
+  static const double perComplaint = 0.15;
+
+  final double rating;
+
+  /// Средняя оценка товаров; null — отзывов пока нет (считаем 5,0).
+  final double? reviewsAverage;
+  final int reviews;
+  final int warnings;
+  final int complaints;
+
+  String get label => rating.toStringAsFixed(1).replaceAll('.', ',');
+
+  /// Короткое объяснение: из чего сложился рейтинг.
+  String get breakdown => [
+        reviewsAverage == null
+            ? 'отзывов пока нет'
+            : 'оценка товаров ${reviewsAverage!.toStringAsFixed(1).replaceAll('.', ',')} ($reviews)',
+        if (warnings > 0) 'предупреждений: $warnings',
+        if (complaints > 0) 'жалоб покупателей: $complaints',
+      ].join(' · ');
+}
+
 class SellerSummary {
   const SellerSummary({
     required this.userId,
@@ -253,7 +288,10 @@ class SellerSummary {
     this.pendingAppeals = 0,
     this.since,
     this.blacklisted = false,
+    this.rating,
   });
+
+  final SellerRating? rating;
 
   /// В чёрном списке: закрыт навсегда, апелляция невозможна.
   final bool blacklisted;
@@ -374,6 +412,9 @@ abstract class ModerationRepository {
   /// дальше — обычное восстановление).
   Future<void> removeFromBlacklist(int sellerId);
 
+  /// Рейтинг продавца — для кабинета, страницы магазина и администратора.
+  Future<SellerRating> sellerRating(int sellerId);
+
   /// Кто сейчас работает в админке — пишется в журнал действий.
   int? actorId;
 
@@ -459,6 +500,45 @@ class LocalModerationRepository implements ModerationRepository {
       [limit],
     );
     return rows.map(Product.fromMap).toList();
+  }
+
+  @override
+  Future<SellerRating> sellerRating(int sellerId) async =>
+      ratingOf(await _appDatabase.database, sellerId);
+
+  static Future<SellerRating> ratingOf(DatabaseExecutor db, int sellerId) async {
+    final String since =
+        DateTime.now().subtract(const Duration(days: 180)).toIso8601String();
+    final Map<String, Object?> reviews = (await db.rawQuery(
+      'SELECT AVG(r.rating) AS avg, COUNT(*) AS n FROM ${DatabaseSchema.reviews} r '
+      'JOIN ${DatabaseSchema.products} p ON p.id = r.product_id WHERE p.seller_id = ?',
+      [sellerId],
+    ))
+        .first;
+    final int warnings = Sqflite.firstIntValue(await db.rawQuery(
+          'SELECT COUNT(*) FROM ${DatabaseSchema.sellerWarnings} '
+          'WHERE seller_id = ? AND created_at >= ?',
+          [sellerId, since],
+        )) ??
+        0;
+    final int complaints = Sqflite.firstIntValue(await db.rawQuery(
+          'SELECT COUNT(*) FROM ${DatabaseSchema.complaints} c '
+          'JOIN ${DatabaseSchema.products} p ON p.id = c.product_id '
+          'WHERE p.seller_id = ? AND c.created_at >= ?',
+          [sellerId, since],
+        )) ??
+        0;
+    final double? average = (reviews['avg'] as num?)?.toDouble();
+    final double score = (average ?? 5) -
+        SellerRating.perWarning * warnings -
+        SellerRating.perComplaint * complaints;
+    return SellerRating(
+      rating: score.clamp(1, 5).toDouble(),
+      reviewsAverage: average,
+      reviews: reviews['n']! as int,
+      warnings: warnings,
+      complaints: complaints,
+    );
   }
 
   @override
@@ -1137,6 +1217,7 @@ class LocalModerationRepository implements ModerationRepository {
           pendingAppeals: row['appeals']! as int,
           since: DateTime.tryParse((row['created_at'] as String?) ?? ''),
           blacklisted: (row['banned']! as int) > 0,
+          rating: await ratingOf(db, row['user_id']! as int),
         ),
     ];
   }

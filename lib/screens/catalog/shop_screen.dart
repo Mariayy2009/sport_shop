@@ -181,6 +181,11 @@ class _ShopHeader extends StatelessWidget {
               ),
             ],
           ),
+          if (data.seller?.rating case final SellerRating r)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSizes.xs),
+              child: Text('Рейтинг магазина: ${r.breakdown}', style: AppTextStyles.caption),
+            ),
           if (closed)
             Padding(
               padding: const EdgeInsets.only(top: AppSizes.s),
@@ -193,8 +198,9 @@ class _ShopHeader extends StatelessWidget {
           Row(
             children: [
               _Stat(
-                value: data.rating == null ? '—' : data.rating!.toStringAsFixed(1),
-                label: 'рейтинг',
+                value: data.seller?.rating?.label ??
+                    (data.rating == null ? '—' : data.rating!.toStringAsFixed(1)),
+                label: 'рейтинг магазина',
                 icon: Icons.star_rounded,
               ),
               _Stat(value: '${data.count}', label: 'отзывов'),

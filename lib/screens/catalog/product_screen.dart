@@ -11,6 +11,7 @@ import '../../core/utils/cart_actions.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/product_actions.dart';
 import '../../data/repositories/after_sale_repository.dart';
+import '../../data/repositories/moderation_repository.dart';
 import '../../data/repositories/product_repository.dart';
 import '../../models/item_options.dart';
 import '../../models/nutrition_facts.dart';
@@ -270,6 +271,24 @@ class _ProductScreenState extends State<ProductScreen> {
                     ),
                   ),
                 ),
+                if (product.sellerId != null)
+                  FutureBuilder<SellerRating>(
+                    future: context.read<ModerationRepository>().sellerRating(product.sellerId!),
+                    builder: (context, snapshot) => snapshot.data == null
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(left: AppSizes.xs),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.star_rounded, size: 16, color: AppColors.star),
+                                Text(snapshot.data!.label,
+                                    style: AppTextStyles.bodySecondary
+                                        .copyWith(fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                          ),
+                  ),
                 const Icon(Icons.chevron_right, size: 18, color: AppColors.textSecondary),
                 Text('все товары и отзывы', style: AppTextStyles.caption),
               ],

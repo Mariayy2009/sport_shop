@@ -317,6 +317,8 @@ class _StatsTabState extends State<_StatsTab> {
           child: ListView(
             padding: const EdgeInsets.all(AppSizes.screenPadding),
             children: [
+              _SellerRatingCard(sellerId: widget.sellerId),
+              const SizedBox(height: AppSizes.m),
               Row(
                 children: [
                   Expanded(
@@ -425,6 +427,46 @@ class _StatsTabState extends State<_StatsTab> {
                           ],
                         ),
                       ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Рейтинг магазина и из чего он сложился.
+class _SellerRatingCard extends StatelessWidget {
+  const _SellerRatingCard({required this.sellerId});
+
+  final int sellerId;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<SellerRating>(
+      future: context.read<ModerationRepository>().sellerRating(sellerId),
+      builder: (context, snapshot) {
+        final SellerRating? r = snapshot.data;
+        if (r == null) return const SizedBox.shrink();
+        return AppCard(
+          child: Row(
+            children: [
+              const Icon(Icons.star_rounded, color: AppColors.star, size: 36),
+              const SizedBox(width: AppSizes.s),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Рейтинг магазина ${r.label}', style: AppTextStyles.sectionTitle),
+                    Text(r.breakdown, style: AppTextStyles.caption),
+                    const Text(
+                      'Средняя оценка товаров − 0,3 за предупреждение − 0,15 за жалобу '
+                      '(за полгода). Видят покупатели.',
+                      style: AppTextStyles.caption,
+                    ),
                   ],
                 ),
               ),

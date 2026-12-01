@@ -62,4 +62,40 @@ void main() {
       hasLength(1),
     );
   });
+
+  test(
+      'пересоздание стирает ручные действия с демо: снятие, чёрный список, жалобы',
+      () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final AppDependencies deps = AppDependencies.local(
+      AppDatabase.withPath(inMemoryDatabasePath),
+      sessionStorage: InMemorySessionStorage(),
+      aiKeyStore: InMemoryAiKeyStore(),
+      preferencesRepository: InMemoryPreferencesRepository(),
+    );
+    final ModerationRepository moderation = deps.moderationRepository;
+    await deps.demoDataService.fill();
+    Future<Product> find(String name) async => (await deps.productRepository
+            .getProducts(const ProductFilter(includeBlocked: true)))
+        .firstWhere((p) => p.name == name);
+    final Product burner = await find(DemoDataService.suspiciousName);
+    await moderation.blockProduct(burner, WarningReason.forbidden);
+    await moderation.blacklistSeller(burner.sellerId!, 'Сибутрамин');
+    expect((await find(DemoDataService.suspiciousName)).isBlocked, isTrue);
+
+    await deps.demoDataService.fill();
+    final Product again = await find(DemoDataService.suspiciousName);
+    expect(again.isBlocked, isFalse);
+    expect(again.isPendingReview, isTrue);
+    expect(again.decision, isNull);
+    expect(await moderation.isBlacklisted(again.sellerId!), isFalse);
+    expect((await moderation.actionLog()).map((a) => a.action),
+        isNot(contains('Внёс в чёрный список')));
+    expect(
+        (await moderation.reviewedProducts())
+            .where((p) => p.name == DemoDataService.suspiciousName),
+        isEmpty);
+    expect(await moderation.pendingAppeals(), hasLength(1));
+  });
 }
