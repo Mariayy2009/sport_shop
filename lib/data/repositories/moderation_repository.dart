@@ -219,7 +219,9 @@ class AdminAction {
 
   factory AdminAction.fromMap(Map<String, Object?> map) => AdminAction(
         id: map['id']! as int,
-        adminName: map['admin_name'] as String?,
+        adminName: (map['admin_name'] as String?)?.trim().isEmpty ?? true
+            ? null
+            : map['admin_name']! as String,
         action: map['action']! as String,
         target: map['target']! as String,
         details: map['details'] as String?,
