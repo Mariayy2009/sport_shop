@@ -103,4 +103,13 @@ void main() {
     expect(check('Мяч', 'есть kokain').hold, isTrue);
     expect(check('Повязка', 'снижает травматизм на тренировках').flag, isFalse);
   });
+
+  test('цифры и знаки вместо букв: 3 = е или з, доллар = с, € = е, 7 = т', () {
+    for (final String name in ['К0К@ИН', '\$TEР0ИДЫ', 'М3Ф3ДР0Н', 'Kл3нбyт3p0л', 'Тр3нб0л0н']) {
+      expect(check(name, 'в наличии').flag, isTrue, reason: name);
+    }
+    // Обычные названия с цифрами не задеваются.
+    expect(check('Гантели 2 × 10 кг', 'Набор, грифы с замками').flag, isFalse);
+    expect(check('Кроссовки Air 270', 'Размеры 36–45, сетка').flag, isFalse);
+  });
 }

@@ -121,6 +121,27 @@ class ContentChecker {
     return out.toString();
   }
 
+  /// «Цифровая» маскировка, как её придумывают люди: цифры, знаки
+  /// валют и латиница вперемешку с кириллицей (СТ3Р0ИД, $T€R0ID,
+  /// c7ep0uд, St3ro1d). Каждый символ — русская буква, на которую он
+  /// похож по виду или по звучанию. «3» бывает и «з», и «е», поэтому
+  /// строится два варианта текста.
+  static const Map<String, String> _leet = {
+    'a': 'а', 'b': 'в', 'c': 'с', 'd': 'д', 'e': 'е', 'g': 'г', 'h': 'н', 'i': 'и',
+    'k': 'к', 'm': 'м', 'n': 'и', 'o': 'о', 'p': 'р', 'r': 'р', 's': 'с', 't': 'т',
+    'u': 'и', 'x': 'х', 'y': 'у', 'z': 'з', 'v': 'в', 'f': 'ф', 'l': 'л',
+    '0': 'о', '1': 'и', '4': 'ч', '5': 'с', '6': 'б', '7': 'т',
+    '\$': 'с', '€': 'е', '&': 'е', '@': 'а', '₽': 'р', '₱': 'р', '¢': 'с',
+    'ŧ': 'т', '∅': 'о', 'ø': 'о', 'ñ': 'и', 'ď': 'д', 'й': 'и', 'ё': 'е',
+    'é': 'е', 'è': 'е', 'ë': 'е', 'á': 'а', 'à': 'а', 'ó': 'о', 'ò': 'о',
+  };
+
+  static List<String> deleet(String text) {
+    final String low = text.toLowerCase().replaceAll(_invisible, '');
+    String map(String three) => low.split('').map((ch) => ch == '3' ? three : _leet[ch] ?? ch).join();
+    return [map('е'), map('з')];
+  }
+
   /// Только буквы подряд — так находятся слова, разбитые пробелами,
   /// точками и звёздочками.
   static String squash(String text) =>
@@ -256,6 +277,8 @@ class ContentChecker {
     final String squashedLat = squash(lower);
     // Латиница «на слух»: «porosho.k» = «порошок», «mefedron» = «мефедрон».
     final String heard = SearchMatcher.simplify(lower);
+    // Цифры и символы вместо букв — оба варианта «3».
+    final List<String> deleeted = [for (final String d in deleet(raw)) squash(d)];
     final List<RiskReason> reasons = [];
     final Set<String> found = {};
     String place(String label, int at) {
@@ -286,6 +309,7 @@ class ContentChecker {
 
     bool contains(String term) {
       if (squashedCyr.contains(term) || squashedLat.contains(term)) return true;
+      if (term.length >= 5 && deleeted.any((d) => d.contains(term))) return true;
       final String heardTerm = SearchMatcher.simplify(term);
       return heardTerm.length >= 6 && heard.contains(heardTerm);
     }
