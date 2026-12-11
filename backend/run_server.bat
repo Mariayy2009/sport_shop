@@ -7,7 +7,10 @@ if not exist .venv\Scripts\python.exe (
   pause & exit /b 1
 )
 call .venv\Scripts\activate.bat
-rem Новые изменения структуры базы применяются сами, данные сохраняются.
+rem Новые библиотеки, изменения структуры базы и демо-данные после git pull
+rem применяются сами; уже сохранённые данные не теряются.
+pip install -q -r requirements.txt || (pause & exit /b 1)
 python -m alembic upgrade head || (pause & exit /b 1)
+python seed.py || (pause & exit /b 1)
 python server.py
 pause

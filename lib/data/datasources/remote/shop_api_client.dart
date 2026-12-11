@@ -62,16 +62,71 @@ class ShopApiClient {
   }
 
   /// GET-запрос; возвращает разобранный JSON. null — 404 (не найдено).
+  /// [token] — токен входа: запрос от имени пользователя.
   Future<Object?> getJson(
     String path, [
     Map<String, String> query = const {},
+    String? token,
   ]) async {
     final Uri uri = Uri.parse('$baseUrl$path').replace(
       queryParameters: query.isEmpty ? null : query,
     );
-    final http.Response response;
+    final http.Response response =
+        await _send(() => _client.get(uri, headers: _headers(token)));
+    if (response.statusCode == 404 && !_hasDetail(response)) return null;
+    return _decode(response);
+  }
+
+  /// POST-запрос с JSON-телом.
+  Future<Object?> postJson(
+    String path,
+    Map<String, Object?> body, {
+    String? token,
+  }) async {
+    final Uri uri = Uri.parse('$baseUrl$path');
+    final http.Response response = await _send(
+      () => _client.post(
+        uri,
+        headers: {..._headers(token), 'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      ),
+    );
+    return _decode(response);
+  }
+
+  // ---------- Вход (этап 2) ----------
+
+  /// Вход: {token, user}. Ошибки — AppException с полем формы.
+  Future<Map<String, Object?>> login(String email, String password) async =>
+      await postJson('/auth/login', {'email': email, 'password': password})
+          as Map<String, Object?>;
+
+  Future<Map<String, Object?>> register({
+    required String email,
+    required String password,
+    required String firstName,
+    required String lastName,
+  }) async =>
+      await postJson('/auth/register', {
+        'email': email,
+        'password': password,
+        'first_name': firstName,
+        'last_name': lastName,
+      }) as Map<String, Object?>;
+
+  /// Пользователь по токену. AppException с [unauthorized] — токен
+  /// недействителен (истёк или подделан).
+  Future<Map<String, Object?>> me(String token) async =>
+      await getJson('/auth/me', const {}, token) as Map<String, Object?>;
+
+  static Map<String, String> _headers(String? token) =>
+      token == null ? const {} : {'Authorization': 'Bearer $token'};
+
+  static Future<http.Response> _send(
+    Future<http.Response> Function() request,
+  ) async {
     try {
-      response = await _client.get(uri).timeout(_timeout);
+      return await request().timeout(_timeout);
     } on TimeoutException {
       throw const AppException(
         'Сервер магазина не отвечает. Проверьте, что он запущен, '
@@ -82,18 +137,51 @@ class ShopApiClient {
     } on http.ClientException {
       throw const AppException('Нет связи с сервером магазина');
     }
-    if (response.statusCode == 404) return null;
-    final Object? body = response.bodyBytes.isEmpty
-        ? null
-        : jsonDecode(utf8.decode(response.bodyBytes));
-    if (response.statusCode != 200) {
-      final Object? detail = body is Map<String, Object?> ? body['detail'] : null;
-      throw AppException(
-        detail is String
-            ? detail
-            : 'Сервер магазина вернул ошибку ${response.statusCode}',
+  }
+
+  static bool _hasDetail(http.Response response) {
+    try {
+      final Object? body = jsonDecode(utf8.decode(response.bodyBytes));
+      return body is Map<String, Object?> && body['detail'] is Map;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  static Object? _decode(http.Response response) {
+    Object? body;
+    try {
+      body = response.bodyBytes.isEmpty
+          ? null
+          : jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      body = null;
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return body;
+    final Object? detail = body is Map<String, Object?> ? body['detail'] : null;
+    if (detail is Map<String, Object?>) {
+      // Ответ сервера вида {"message": "...", "field": "email"}.
+      throw ServerException(
+        detail['message'] as String? ?? 'Ошибка сервера',
+        field: detail['field'] as String?,
+        statusCode: response.statusCode,
       );
     }
-    return body;
+    throw ServerException(
+      detail is String
+          ? detail
+          : 'Сервер магазина вернул ошибку ${response.statusCode}',
+      statusCode: response.statusCode,
+    );
   }
+}
+
+/// Ошибка, которую вернул сам сервер (а не обрыв связи).
+class ServerException extends AppException {
+  const ServerException(super.message, {super.field, required this.statusCode});
+
+  final int statusCode;
+
+  /// Вход больше недействителен — нужно войти заново.
+  bool get unauthorized => statusCode == 401 && field == null;
 }

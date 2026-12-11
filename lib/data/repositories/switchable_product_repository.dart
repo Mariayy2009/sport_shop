@@ -2,6 +2,8 @@ import '../../models/category.dart';
 import '../../models/product.dart';
 import '../../models/product_filter.dart';
 import '../../models/sport.dart';
+import '../datasources/remote/shop_api_client.dart';
+import 'api_product_repository.dart';
 import 'product_repository.dart';
 
 /// Каталог, источник которого можно сменить без перезапуска:
@@ -17,6 +19,12 @@ class SwitchableProductRepository implements ProductRepository {
 
   /// Каталог идёт с сервера.
   bool get usesServer => _server != null;
+
+  /// Клиент подключённого сервера или null (работаем на телефоне).
+  ShopApiClient? get serverApi {
+    final ProductRepository? server = _server;
+    return server is ApiProductRepository ? server.api : null;
+  }
 
   void useServer(ProductRepository server) => _server = server;
 

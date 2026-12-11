@@ -163,6 +163,7 @@ class AppDependencies {
       authService: AuthService(
         userRepository: userRepository,
         sessionStorage: sessionStorage ?? SharedPreferencesSessionStorage(),
+        serverApi: () => productRepository.serverApi,
       ),
       recommendationService: RecommendationService(
         LocalRecommendationEngine(recommendationRepository),

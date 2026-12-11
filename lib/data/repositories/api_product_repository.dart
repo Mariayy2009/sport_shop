@@ -14,6 +14,9 @@ class ApiProductRepository implements ProductRepository {
 
   final ShopApiClient _api;
 
+  /// Клиент сервера — им же пользуется вход в аккаунт.
+  ShopApiClient get api => _api;
+
   static const AppException _readOnly = AppException(
     'Каталог сейчас загружается с сервера, а изменять товары на сервере '
     'можно будет на следующем этапе. Чтобы отредактировать товар, '

@@ -1,7 +1,7 @@
-// Выгрузка демо-каталога из приложения в backend/seed/catalog.json.
+// Выгрузка демо-каталога и демо-аккаунтов из приложения в backend/seed/catalog.json.
 //
 // Источник один — seed_data.dart: сервер получает те же виды спорта,
-// категории и товары с теми же номерами, что и база на телефоне.
+// категории, товары, пользователей и магазины с теми же номерами, что и база на телефоне.
 //
 // Запуск:  flutter test tools/export_seed_test.dart
 import 'dart:convert';
@@ -24,6 +24,23 @@ void main() {
       'sports': await table(DatabaseSchema.sports),
       'categories': await table(DatabaseSchema.categories),
       'products': await table(DatabaseSchema.products),
+      // Демо-аккаунты с теми же номерами, что на телефоне. Пароли —
+      // только хешами; сервер заменит их на bcrypt при первом входе.
+      'users': await db.query(
+        DatabaseSchema.users,
+        columns: const [
+          'id', 'email', 'password_hash', 'role', 'first_name',
+          'last_name', 'phone', 'created_at',
+        ],
+        orderBy: 'id',
+      ),
+      'sellers': await db.query(
+        DatabaseSchema.sellers,
+        columns: const [
+          'user_id', 'shop_name', 'status', 'status_reason', 'created_at',
+        ],
+        orderBy: 'user_id',
+      ),
     };
     final File file = File('backend/seed/catalog.json');
     await file.writeAsString(

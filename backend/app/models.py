@@ -1,13 +1,13 @@
 """Таблицы каталога в PostgreSQL.
 
 Повторяют схему SQLite из приложения (lib/data/database/database_schema.dart),
-поэтому номера и поля совпадают. Остальные таблицы (пользователи, заказы,
-корзина…) переедут на следующих этапах.
+поэтому номера и поля совпадают. Этап 2: пользователи и магазины продавцов.
 """
+from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -68,3 +68,40 @@ class Product(Base):
 
     category: Mapped[Category] = relationship(lazy="joined")
     sport: Mapped[Sport] = relationship(lazy="joined")
+
+
+class User(Base):
+    """Пользователь. Пароль хранится только в виде хеша bcrypt
+    (у демо-аккаунтов из приложения — старый хеш, он заменяется на bcrypt
+    при первом входе)."""
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('guest', 'customer', 'admin')", name="role_known"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(120), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(20), default="customer")
+    first_name: Mapped[Optional[str]] = mapped_column(String(60))
+    last_name: Mapped[Optional[str]] = mapped_column(String(60))
+    phone: Mapped[Optional[str]] = mapped_column(String(30))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    seller: Mapped[Optional["Seller"]] = relationship(back_populates="user", lazy="joined")
+
+
+class Seller(Base):
+    """Магазин продавца: есть запись — пользователь продавец."""
+    __tablename__ = "sellers"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'frozen', 'deleted')", name="seller_status_known"),
+    )
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    shop_name: Mapped[str] = mapped_column(String(80), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    status_reason: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    user: Mapped[User] = relationship(back_populates="seller")

@@ -88,3 +88,61 @@ def test_search_cyrillic_any_case(client):
         client.get("/products", params={"query": "кроссовки"})
     )
     assert "Кроссовки для бега" in names(client.get("/products", params={"query": "кроссовки"}))
+
+
+# --- Этап 2: вход через сервер ---------------------------------------------
+
+def login(client, email, password):
+    return client.post("/auth/login", json={"email": email, "password": password})
+
+
+def test_demo_login_upgrades_old_hash_to_bcrypt(client):
+    from sqlalchemy import select
+    from app.db import SessionLocal
+    from app.models import User
+    response = login(client, "Maria@mail.kz", "Maria123")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user"]["id"] == 2  # тот же номер, что на телефоне
+    assert body["user"]["first_name"] == "Мария"
+    assert "password_hash" not in body["user"]
+    with SessionLocal() as session:
+        stored = session.scalar(select(User.password_hash).where(User.id == 2))
+    assert stored.startswith("$2")  # старый хеш заменён на bcrypt
+    # После замены вход по-прежнему работает.
+    assert login(client, "maria@mail.kz", "Maria123").status_code == 200
+
+
+def test_login_errors_point_to_field(client):
+    wrong = login(client, "maria@mail.kz", "Wrong1234")
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"]["field"] == "password"
+    missing = login(client, "nobody@mail.kz", "Maria123")
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["field"] == "email"
+
+
+def test_seller_has_shop_name(client):
+    body = login(client, "budo@sport.kz", "Seller123").json()
+    assert body["user"]["shop_name"] == "Budo Pro"
+
+
+def test_me_requires_valid_token(client):
+    token = login(client, "admin@sport.kz", "Admin123").json()["token"]
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200 and me.json()["role"] == "admin"
+    assert client.get("/auth/me").status_code == 401
+    fake = token[:-3] + ("aaa" if not token.endswith("aaa") else "bbb")
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {fake}"}).status_code == 401
+
+
+def test_register_then_login(client):
+    data = {"email": "new.buyer@mail.kz", "password": "Buyer1234",
+            "first_name": "Асель", "last_name": "К."}
+    created = client.post("/auth/register", json=data)
+    assert created.status_code == 201
+    assert created.json()["user"]["role"] == "customer"
+    assert client.post("/auth/register", json=data).status_code == 409
+    weak = client.post("/auth/register", json={**data, "email": "x@mail.kz", "password": "short"})
+    assert weak.status_code == 422 and weak.json()["detail"]["field"] == "password"
+    assert login(client, "new.buyer@mail.kz", "Buyer1234").status_code == 200

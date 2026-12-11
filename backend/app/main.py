@@ -11,11 +11,13 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from .auth import router as auth_router
 from .db import get_session
 from .search import matches
 from .models import Category, Product, Sport
 
-app = FastAPI(title="Sport Shop API", version="1.0")
+app = FastAPI(title="Sport Shop API", version="2.0")
+app.include_router(auth_router)
 
 
 def product_json(product: Product) -> dict:

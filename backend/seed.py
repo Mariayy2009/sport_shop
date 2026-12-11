@@ -1,4 +1,4 @@
-"""Заполняет каталог демо-данными из seed/catalog.json.
+"""Заполняет каталог и демо-аккаунты данными из seed/catalog.json.
 
 Файл выгружен из приложения (flutter test tools/export_seed_test.dart),
 поэтому номера товаров совпадают с базой на телефоне.
@@ -13,7 +13,9 @@ import sys
 from sqlalchemy import delete, func, select, text
 
 from app.db import SessionLocal
-from app.models import Category, Product, Sport
+from datetime import datetime
+
+from app.models import Category, Product, Seller, Sport, User
 
 # Поля каталога, которые есть на сервере (в приложении их больше:
 # продавец, модерация, отсканированная примерка — появятся позже).
@@ -24,6 +26,32 @@ def product_row(row: dict) -> dict:
     return {key: value for key, value in row.items() if key in PRODUCT_COLUMNS}
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "catalog.json")
+
+
+def _dated(row: dict) -> dict:
+    row = dict(row)
+    row["created_at"] = datetime.fromisoformat(row["created_at"])
+    return row
+
+
+def seed_users(session, data: dict) -> int:
+    """Добавляет демо-аккаунты, которых ещё нет (по номеру и email).
+    Существующих не трогает: пароль, сменённый на сервере, сохранится."""
+    ids = set(session.scalars(select(User.id)))
+    emails = {e.lower() for e in session.scalars(select(User.email))}
+    new = [row for row in data.get("users", [])
+           if row["id"] not in ids and row["email"].lower() not in emails]
+    session.add_all(User(**_dated(row)) for row in new)
+    session.flush()
+    users = set(session.scalars(select(User.id)))
+    shops = set(session.scalars(select(Seller.user_id)))
+    session.add_all(Seller(**_dated(row)) for row in data.get("sellers", [])
+                    if row["user_id"] in users and row["user_id"] not in shops)
+    session.flush()
+    session.execute(text(
+        "SELECT setval(pg_get_serial_sequence('users', 'id'), "
+        "(SELECT COALESCE(MAX(id), 1) FROM users))"))
+    return len(new)
 
 
 def main(reset: bool) -> None:
@@ -60,10 +88,12 @@ def main(reset: bool) -> None:
                 session.execute(text(
                     f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                     f"(SELECT COALESCE(MAX(id), 1) FROM {table}))"))
+            added = seed_users(session, data)
+            print(f"Демо-аккаунтов добавлено: {added}")
             print(f"Каталог уже заполнен ({count} товаров), добавлено новых: {len(new)}. "
                   "Для полной перезаливки: python seed.py --reset")
             return
-        for model in (Product, Category, Sport):
+        for model in (Seller, User, Product, Category, Sport):
             session.execute(delete(model))
         session.add_all(Sport(**row) for row in data["sports"])
         session.flush()
@@ -78,6 +108,8 @@ def main(reset: bool) -> None:
                 f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                 f"(SELECT COALESCE(MAX(id), 1) FROM {table}))"
             ))
+        users = seed_users(session, data)
+    print(f"Демо-аккаунтов: {users}")
     print(f"Каталог заполнен: {len(data['sports'])} видов спорта, "
           f"{len(data['categories'])} категорий, {len(data['products'])} товаров")
 

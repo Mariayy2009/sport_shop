@@ -1965,5 +1965,210 @@
       "decided_at": null,
       "decided_by": null
     }
+  ],
+  "users": [
+    {
+      "id": 1,
+      "email": "admin@sport.kz",
+      "password_hash": "7c8fe8740d36864097df3075d2bbf21b7c7bdad48306263167edd3f1be439799",
+      "role": "admin",
+      "first_name": "Администратор",
+      "last_name": null,
+      "phone": null,
+      "created_at": "2026-01-10T00:00:00.000"
+    },
+    {
+      "id": 2,
+      "email": "maria@mail.kz",
+      "password_hash": "dc2433634f1804e8827c3d6c5410e7f79866470378a5f21a6f2440a55ce97d56",
+      "role": "customer",
+      "first_name": "Мария",
+      "last_name": "Габдулина",
+      "phone": "+7 708 777 5555",
+      "created_at": "2026-02-03T00:00:00.000"
+    },
+    {
+      "id": 3,
+      "email": "ivan@mail.kz",
+      "password_hash": "5583e73dbe87a26ca6de2415b5cb53fe4d00f81e830b59db79e802a9aff5cab3",
+      "role": "customer",
+      "first_name": "Иван",
+      "last_name": "Петров",
+      "phone": "+7 701 123 4567",
+      "created_at": "2026-03-15T00:00:00.000"
+    },
+    {
+      "id": 4,
+      "email": "budo@sport.kz",
+      "password_hash": "87d03206a0185f08d73bfd5d1864ee660340ae93a44e885163dc28027e83696c",
+      "role": "customer",
+      "first_name": "Даурен",
+      "last_name": null,
+      "phone": null,
+      "created_at": "2026-11-25T00:00:00.000"
+    },
+    {
+      "id": 5,
+      "email": "sportlife@sport.kz",
+      "password_hash": "87d03206a0185f08d73bfd5d1864ee660340ae93a44e885163dc28027e83696c",
+      "role": "customer",
+      "first_name": "Алия",
+      "last_name": null,
+      "phone": null,
+      "created_at": "2026-11-25T00:00:00.000"
+    },
+    {
+      "id": 6,
+      "email": "aigerim.n@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Айгерим",
+      "last_name": "Н.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 7,
+      "email": "daniyar.k@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Данияр",
+      "last_name": "К.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 8,
+      "email": "alina.s@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Алина",
+      "last_name": "С.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 9,
+      "email": "erlan.t@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Ерлан",
+      "last_name": "Т.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 10,
+      "email": "madina.b@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Мадина",
+      "last_name": "Б.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 11,
+      "email": "timur.a@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Тимур",
+      "last_name": "А.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 12,
+      "email": "karina.zh@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Карина",
+      "last_name": "Ж.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 13,
+      "email": "arman.e@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Арман",
+      "last_name": "Е.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 14,
+      "email": "dana.m@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Дана",
+      "last_name": "М.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 15,
+      "email": "nurlan.o@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Нурлан",
+      "last_name": "О.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 16,
+      "email": "sabina.r@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Сабина",
+      "last_name": "Р.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 17,
+      "email": "ilyas.g@mail.kz",
+      "password_hash": "630232983eb745353b71434ba3fdaac224451fea81f6bca57ea8eba11c0969fa",
+      "role": "customer",
+      "first_name": "Ильяс",
+      "last_name": "Г.",
+      "phone": null,
+      "created_at": "2026-09-01T00:00:00.000"
+    },
+    {
+      "id": 18,
+      "email": "sport@sport.kz",
+      "password_hash": "87d03206a0185f08d73bfd5d1864ee660340ae93a44e885163dc28027e83696c",
+      "role": "customer",
+      "first_name": "SPORT",
+      "last_name": null,
+      "phone": null,
+      "created_at": "2026-10-06T00:00:00.000"
+    }
+  ],
+  "sellers": [
+    {
+      "user_id": 4,
+      "shop_name": "Budo Pro",
+      "status": "active",
+      "status_reason": null,
+      "created_at": "2026-11-25T00:00:00.000"
+    },
+    {
+      "user_id": 5,
+      "shop_name": "Sportlife",
+      "status": "active",
+      "status_reason": null,
+      "created_at": "2026-11-25T00:00:00.000"
+    },
+    {
+      "user_id": 18,
+      "shop_name": "SPORT",
+      "status": "active",
+      "status_reason": null,
+      "created_at": "2026-10-06T00:00:00.000"
+    }
   ]
 }

@@ -21,6 +21,9 @@ class LocalUserRepository implements UserRepository {
   Future<User> update(User user) => _dataSource.update(user);
 
   @override
+  Future<User> saveFromServer(User user) => _dataSource.saveFromServer(user);
+
+  @override
   Future<UserSizes?> getSizes(int userId) => _dataSource.getSizes(userId);
 
   @override

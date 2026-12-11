@@ -64,6 +64,43 @@ class UserLocalDataSource {
     return user;
   }
 
+  /// Копия пользователя с сервера: та же строка по номеру. Фото,
+  /// сохранённый адрес и прочие данные телефона не трогаются.
+  Future<User> saveFromServer(User user) async {
+    final int id = user.id!;
+    final Database db = await _appDatabase.database;
+    await db.transaction((Transaction txn) async {
+      final Map<String, Object?> row = user.toMap()
+        ..remove('id')
+        ..remove('avatar_path');
+      // Тот же email под другим номером — локальная запись, созданная без
+      // сервера. Освобождаем email, чтобы аккаунт сервера занял своё место.
+      await txn.rawUpdate(
+        "UPDATE ${DatabaseSchema.users} SET email = 'local' || id || '.' || email "
+        'WHERE email = ? AND id <> ?',
+        [user.email, id],
+      );
+      final int updated = await txn.update(
+        DatabaseSchema.users,
+        row,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (updated == 0) {
+        await txn.insert(DatabaseSchema.users, {...row, 'id': id});
+      }
+      final String? shop = user.shopName;
+      if (shop != null) {
+        await txn.rawInsert(
+          'INSERT OR IGNORE INTO ${DatabaseSchema.sellers} '
+          '(user_id, shop_name, created_at) VALUES (?, ?, ?)',
+          [id, shop, user.createdAt.toIso8601String()],
+        );
+      }
+    });
+    return (await findById(id)) ?? user;
+  }
+
   Future<UserSizes?> getSizes(int userId) async {
     final Database db = await _appDatabase.database;
     final List<Map<String, Object?>> rows = await db.rawQuery(
